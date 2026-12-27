@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RNN + BPTT Visualizer — unrolling, weight-sharing &amp; vanishing/exploding gradients</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
+      onerror="window.__katexCSSFailed=true">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"
+        onerror="window.__katexFailed=true"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onerror="window.__katexFailed=true"></script>
+
+<style>
+:root{
+  --bg:#f7f8fa; --panel:#ffffff; --ink:#1c2230; --muted:#6b7480; --line:#e2e6ec;
+  --pos:#2b7bd6; --neg:#e08a2b; --zero:#f3f4f6; --grad:#d63b3b; --accent:#3a6df0; --good:#1f9d57;
+  --wxh:#2b7bd6; --whh:#8b5cf6; --why:#0d9488;   /* weight-type colors (shared across time) */
+  --radius:12px;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg); color:var(--ink); line-height:1.45;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased;}
+.num{font-family:var(--mono); font-variant-numeric:tabular-nums}
+header{padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel);
+  display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;}
+header h1{font-size:16px; margin:0; font-weight:650}
+header .sub{color:var(--muted); font-size:12.5px}
+.tabs{display:flex; gap:6px; margin-left:auto}
+.tab{border:1px solid var(--line); background:#fff; color:var(--ink); padding:7px 16px; border-radius:999px;
+  cursor:pointer; font-size:13.5px; font-weight:550;}
+.tab[aria-selected="true"]{background:var(--accent); color:#fff; border-color:var(--accent)}
+.tab:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+main{padding:18px; max-width:1280px; margin:0 auto}
+.view{display:none} .view.active{display:block}
+.panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px}
+.grid2{display:grid; grid-template-columns:1fr 340px; gap:16px}
+@media(max-width:900px){ .grid2{grid-template-columns:1fr} }
+.controls{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px}
+button.ctrl{border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px;
+  padding:7px 12px; font-size:13px; cursor:pointer; font-weight:550;}
+button.ctrl:hover{border-color:var(--accent)}
+button.ctrl:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button.ctrl.primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+button.ctrl:disabled{opacity:.45; cursor:default}
+.controls label{font-size:12.5px; color:var(--muted); display:flex; gap:6px; align-items:center}
+input[type=range]{accent-color:var(--accent)}
+.phasebadge{font-size:12px; color:var(--muted)} .phasebadge b{color:var(--ink)}
+.netwrap{position:relative; width:100%; overflow-x:auto}
+svg.net{width:100%; height:auto; display:block; min-width:520px}
+.tip{position:absolute; pointer-events:none; z-index:5; background:#10141c; color:#fff; padding:7px 9px;
+  border-radius:8px; font-size:12px; box-shadow:0 6px 18px rgba(0,0,0,.18); max-width:240px; opacity:0; transition:opacity .12s;}
+.tip.show{opacity:1} .tip .num{color:#9ad}
+.legend{display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px}
+.swatch{display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:4px}
+.readout{font-size:13px}
+.readout .row{display:flex; justify-content:space-between; gap:10px; padding:3px 0; border-bottom:1px dashed var(--line)}
+.readout .row:last-child{border-bottom:none}
+canvas.plot{width:100%; height:200px; border:1px solid var(--line); border-radius:8px; background:#fff}
+.regime{font-weight:700; padding:2px 10px; border-radius:999px; font-size:12px}
+.regime.van{background:#fdeee0; color:#b4670f}
+.regime.exp{background:#fde2e2; color:#b42318}
+.regime.crit{background:#e7f0ff; color:#1e51c4}
+input.numf{width:78px; font-family:var(--mono); font-variant-numeric:tabular-nums; border:1px solid var(--line);
+  border-radius:6px; padding:5px 6px; font-size:12.5px;}
+input.numf:focus-visible{outline:2px solid var(--accent)}
+table.seq{border-collapse:collapse; font-size:13px} table.seq td{padding:3px 6px}
+table.seq td.lab{color:var(--muted); font-size:12px; white-space:nowrap}
+.cell{width:58px; height:30px; border-radius:6px; display:flex; align-items:center; justify-content:center;
+  font-size:11.5px; font-family:var(--mono); border:1px solid rgba(0,0,0,.06)}
+.matrow{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:5px 0; font-size:13px}
+.matrow .name{width:42px; color:var(--muted)}
+.note{font-size:12px; color:var(--muted); background:#fbfbfd; border:1px dashed var(--line); border-radius:10px; padding:10px 12px; margin-top:12px}
+.note b{color:var(--ink)}
+h2.sec{font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px}
+.chip{background:#eef2fb; border:1px solid #d8e0f5; border-radius:7px; padding:3px 8px; font-family:var(--mono); font-size:12px}
+.chip.res{background:#e8f6ee; border-color:#bfe6cd}
+@media(prefers-reduced-motion:reduce){ *{transition:none !important; animation:none !important} }
+@media(max-width:520px){ main{padding:12px} }
+:root{--bg:#f3f6fb;--muted:#54647b;--line:#d8e1ee;--pos:#1561da;--neg:#ab5400;--grad:#c92e48;--accent:#195de2;--glow:#bddaff;--surface:#eef4ff}
+:root.dark{color-scheme:dark;--bg:#070f20;--panel:#0e1a30;--surface:#152641;--ink:#eef5ff;--muted:#afc1dc;--line:#293d5b;--pos:#65beff;--neg:#ffb555;--grad:#ff7089;--good:#53e3af;--glow:#194d92}
+header{padding:14px max(4vw,calc(50vw - 590px));gap:12px}
+header h1,.heading,.metric{display:flex;align-items:center;gap:10px}
+header h1{font-size:19px;letter-spacing:-.6px}
+main{max-width:1220px;padding:24px 20px}
+.heading,.metric{justify-content:space-between}
+.heading{margin-bottom:18px;flex-wrap:wrap}
+.heading h2{margin:3px 0 0;font-size:clamp(26px,3vw,36px);letter-spacing:-1.3px;line-height:1.15}
+small{font-size:11px;letter-spacing:1.5px;font-weight:750;color:var(--pos)}
+.phasebadge{font:13px var(--mono)}
+.panel{min-width:0;padding:22px;border-radius:18px;box-shadow:0 6px 24px #08183808;overflow:auto}
+.tab,button.ctrl,.miniBtn,select.sel,input.numf,.note,.chain,.chip,.chip.res,canvas.loss{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tab,button.ctrl{border-radius:9px;padding:10px 15px;font-size:14px}
+button:hover{filter:brightness(1.09)}
+#iPlay{min-width:100px}
+.board{display:flex;flex-direction:column;justify-content:center}
+
+:root{--wxh:var(--pos);--whh:#7851d6;--why:#00826d}
+:root.dark{--whh:#ba9aff;--why:#48e4c5}
+.board{gap:16px;align-self:start}
+#viewIntuition .heading h2{font-size:clamp(24px,3vw,34px)}
+#viewIntuition small{text-transform:uppercase}
+#iReadout .row{white-space:nowrap}
+.net line{pointer-events:none}
+@media(min-width:961px) and (max-height:890px){
+  header{padding-block:9px}
+  main{padding-top:12px}
+  .heading{margin-bottom:12px}
+  .board{padding:16px;gap:10px}
+  .config{padding-block:9px}
+}
+.grid2{grid-template-columns:minmax(0,1fr) 340px}
+.netwrap{background:radial-gradient(var(--line) .75px,transparent .9px) center/18px 18px;overflow-y:hidden}
+.net text,.net .pulse{pointer-events:none}
+.net rect[data-t]:focus-visible,.net rect[data-t]:hover{stroke-width:4;outline:0}
+.config,.controls{margin:0}
+.config{padding:14px 18px;margin-bottom:14px;gap:20px}
+.config label{font-size:14px}
+.config b{color:var(--ink)}
+#preset{background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:8px;font:600 14px system-ui}
+#iRegime{margin-left:auto}
+#iPlay{min-width:100px}
+.board .controls{border-top:1px solid var(--line);padding-top:16px}
+.board label{margin-left:auto}
+.board input{width:100px}
+.legend{justify-content:center;margin:0;font-weight:600}
+.swatch{width:9px;height:9px;border-radius:50%}
+#seek{width:100%;margin:0;cursor:pointer}
+aside h2{margin:5px 0;font-size:22px;letter-spacing:-.6px}
+aside p{font-size:14px;color:var(--muted);margin:6px 0 14px;min-height:61px}
+#detail{white-space:pre-line;font:14px/1.65 var(--mono);border-radius:10px;background:var(--surface);padding:12px;color:var(--pos);margin-bottom:20px}
+canvas.plot{background:var(--surface);height:auto;display:block}
+#iReadout{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#iReadout .row{display:block;background:var(--surface);border:0;border-radius:6px;padding:5px 8px;font-size:12px}
+#iReadout span+span{margin-left:6px}
+#viewRigorous .panel{overflow:auto;min-width:0}
+@media(max-width:960px){.grid2{grid-template-columns:minmax(0,1fr)}.config{gap:10px}.board label{margin-left:0}canvas.plot{max-width:430px}}
+@media(max-width:600px){header{padding:10px 14px}.tabs{order:3;width:100%}.tab{flex:1}#theme{margin-left:auto}main{padding:16px 10px}.panel{padding:12px}.board button.ctrl{padding:9px 7px;font-size:13px}#iPlay{min-width:73px}.board .controls{gap:6px;justify-content:center}.config input{width:95px}.config label{font-size:13px}#iRegime{margin-left:0}.heading{gap:6px}.legend{gap:8px}.board{gap:10px}}
+.labHome{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}.labHome:hover{color:var(--pos)}
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="index.html" class="labHome" aria-label="Deep Learning Lab home"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24L16 6L27 24Z" stroke="currentColor" stroke-width="2" fill="none"/><g fill="var(--pos)"><circle cx="5" cy="24" r="4"/><circle cx="16" cy="6" r="4"/><circle cx="27" cy="24" r="4"/></g></svg>Deep Learning Lab</a></h1>
+  <div class="tabs" role="tablist" aria-label="View mode">
+    <button class="tab" id="tabIntuition" role="tab" aria-selected="true" aria-controls="viewIntuition">Intuition</button>
+    <button class="tab" id="tabRigorous"  role="tab" aria-selected="false" aria-controls="viewRigorous">Rigorous</button>
+  </div>
+  <button class="ctrl" id="theme" aria-label="Switch color theme"></button>
+</header>
+
+<main>
+  <!-- ============ INTUITION ============ -->
+  <section class="view active" id="viewIntuition" role="tabpanel" aria-labelledby="tabIntuition">
+    <div class="heading"><div><small>RNN &nbsp; / &nbsp; Recurrent neural network</small><h2 id="stage"></h2></div>
+      <b class="phasebadge" id="iPhase"></b></div>
+    <div class="panel controls config">
+      <select id="preset" aria-label="Example sequence">
+        <option value="seed">Single impulse</option><option value="fade">Vanishing gradient</option>
+        <option value="grow">Exploding gradient</option><option value="custom" disabled>Custom sequence</option>
+      </select>
+      <label>Time steps <input type="range" id="iT" min="2" max="8" value="3" step="1"> <b id="iTval" class="num">3</b></label>
+      <label>Recurrent weight <input type="range" id="iW" min="-2" max="2" value="0.9" step="0.05"> <b id="iWval" class="num">0.90</b></label>
+      <span class="regime" id="iRegime">—</span>
+    </div>
+    <div class="grid2">
+      <div class="panel board">
+        <div class="netwrap" id="netwrap">
+          <svg class="net" id="netsvg" viewBox="0 0 760 360" preserveAspectRatio="xMidYMid meet" aria-label="Unrolled RNN diagram"></svg>
+          <div class="tip" id="tip"></div>
+        </div>
+        <div class="legend">
+          <span style="color:var(--wxh)">↑ Input</span><span style="color:var(--whh)">→ Shared state weight</span>
+          <span style="color:var(--why)">↑ Output</span><span style="color:var(--grad)">← Gradient</span>
+        </div>
+        <div class="controls">
+      <button class="ctrl primary" id="iPlay">▶ Play</button>
+      <button class="ctrl" id="iStep">Step ▸</button>
+      <button class="ctrl" id="iBack">◂ Back</button>
+      <button class="ctrl" id="iReset">⟲ Reset</button>
+      <label>Speed <input type="range" id="iSpeed" min="200" max="1400" value="350" step="50"></label>
+        </div>
+        <input id="seek" type="range" min="0" value="0" aria-label="Animation step">
+      </div>
+      <aside class="panel">
+        <small id="counter"></small><h2 id="action"></h2>
+        <p id="explain"></p><div class="num" id="detail"></div>
+        <h2 class="sec">Gradient through time</h2>
+        <canvas class="plot" id="decayCanvas" width="600" height="285"></canvas>
+        <div style="font-size:12px;color:var(--muted);margin:7px 0 16px">Sensitivity of the final state to earlier states, on a log scale. A value of 1 means no change in magnitude.</div>
+        <h2 class="sec">Hidden states</h2><div class="readout" id="iReadout"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ RIGOROUS ============ -->
+  <section class="view" id="viewRigorous" role="tabpanel" aria-labelledby="tabRigorous">
+    <div class="controls">
+      <button class="ctrl primary" id="rStep">Step ▸</button>
+      <button class="ctrl" id="rBack">◂ Back</button>
+      <button class="ctrl" id="rReset">⟲ Reset to seed</button>
+      <label>Time steps <input type="range" id="rT" min="2" max="8" value="3" step="1"> <b id="rTval" class="num">3</b></label>
+      <span class="phasebadge">phase: <b id="rPhase">initial</b></span>
+    </div>
+
+    <div class="grid2">
+      <div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Weights (scalar K=d=L=1 seed) &amp; biases</h2>
+          <div id="weightEditor"></div>
+          <label style="font-size:12.5px;color:var(--muted);display:flex;gap:8px;align-items:center;margin-top:8px">
+            recurrent scale w (= |W<sub>hh</sub>| spectral radius for K=1)
+            <input type="range" id="rW" min="-2" max="2" value="0.9" step="0.05" style="flex:1">
+            <b id="rWval" class="num">0.90</b>
+          </label>
+          <div style="margin-top:6px"><span class="regime" id="rRegime">—</span></div>
+        </div>
+
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Input &amp; target sequence</h2>
+          <div id="seqEditor"></div>
+        </div>
+
+        <div class="panel">
+          <h2 class="sec">Per-step h<sub>t</sub> and y<sub>t</sub></h2>
+          <div class="readout" id="rSteps"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">‖∂L/∂h<sub>k</sub>‖ vs time-distance</h2>
+          <canvas class="plot" id="rDecayCanvas" width="600" height="400"></canvas>
+          <div id="jacReadout" style="font-size:12px;color:var(--muted);margin-top:8px"></div>
+        </div>
+
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Gradients (BPTT) &amp; gradient clipping</h2>
+          <div class="readout" id="gradReadout"></div>
+          <label style="font-size:12.5px;color:var(--muted);display:flex;gap:8px;align-items:center;margin-top:10px">
+            clip threshold <input class="numf" id="rClip" value="1.0">
+          </label>
+          <div class="readout" id="clipReadout" style="margin-top:8px"></div>
+        </div>
+
+        <div class="panel">
+          <h2 class="sec">Finite-difference gradient check</h2>
+          <div class="readout" id="fdReadout"></div>
+        </div>
+      </div>
+    </div>
+    <div class="note" id="conv"></div>
+  </section>
+</main>
+
+<script>
+/* ================================================================
+   RNN MATH ENGINE  (general K/d/L; pure; exposed on window.__rnn)
+   Model: { Wxh:[K×d], Whh:[K×K], Why:[L×K], bh:[K], by:[L],
+            X:[T×d], Y:[T×L], mask:[T], softmax:bool }
+   h_t = tanh(Wxh·x_t + Whh·h_{t-1} + b_h),  h_0 = 0
+   y_t = Why·h_t + b_y    (softmax optional)
+   ================================================================ */
+const clone = o => JSON.parse(JSON.stringify(o));
+const zeros = n => Array(n).fill(0);
+const zerosM = (r,c) => Array.from({length:r},()=>zeros(c));
+const ident  = n => Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=> i===j?1:0));
+const matVec = (M,v) => M.map(row => row.reduce((s,m,j)=>s+m*v[j],0));
+const transpose = M => M[0].map((_,j)=>M.map(r=>r[j]));
+const matMul = (A,B) => A.map(row => B[0].map((_,j)=> row.reduce((s,a,k)=>s+a*B[k][j],0)));
+const vadd = (a,b) => a.map((x,i)=>x+b[i]);
+const norm2 = v => Math.sqrt(v.reduce((s,x)=>s+x*x,0));
+const fro  = M => Math.sqrt(M.reduce((s,r)=>s+r.reduce((q,x)=>q+x*x,0),0));
+function addOuterInto(M,a,b){ for(let i=0;i<a.length;i++) for(let j=0;j<b.length;j++) M[i][j]+=a[i]*b[j]; }
+function softmax(v){ const m=Math.max(...v); const e=v.map(x=>Math.exp(x-m)); const s=e.reduce((p,c)=>p+c,0); return e.map(x=>x/s); }
+
+function forward(model){
+  const X=model.X, T=X.length, K=model.Whh.length;
+  const hs=[zeros(K)], as=[], ys=[];
+  for(let t=0;t<T;t++){
+    const a = vadd(vadd(matVec(model.Wxh,X[t]), matVec(model.Whh,hs[t])), model.bh);
+    const h = a.map(Math.tanh);
+    let y = vadd(matVec(model.Why,h), model.by);
+    if(model.softmax) y=softmax(y);
+    as.push(a); hs.push(h); ys.push(y);
+  }
+  return {hs,as,ys,T,K};
+}
+
+// L = Σ_t mask_t · ½‖y_t − Y_t‖²    (MSE per step)
+function computeLoss(model, fwd, maskOverride){
+  const mask = maskOverride || model.mask;
+  let L=0;
+  for(let t=0;t<fwd.T;t++) if(mask[t]){
+    const d = fwd.ys[t].map((v,i)=>v-model.Y[t][i]);
+    L += 0.5*d.reduce((s,x)=>s+x*x,0);
+  }
+  return L;
+}
+
+// BPTT: backprop through unrolled graph, summing shared-weight grads over time.
+function backward(model, fwd, maskOverride){
+  const {hs,ys,T,K}=fwd; const X=model.X, Y=model.Y, mask=maskOverride||model.mask;
+  const d = model.Wxh[0].length, L = model.Why.length;
+  const g = { dWxh:zerosM(K,d), dWhh:zerosM(K,K), dWhy:zerosM(L,K), dbh:zeros(K), dby:zeros(L) };
+  let dhNext = zeros(K);
+  const dhNorms = new Array(T).fill(0);          // ‖∂L/∂h_t‖ per step
+  for(let t=T-1;t>=0;t--){
+    let dy = zeros(L);
+    if(mask[t]) dy = ys[t].map((v,i)=> v-Y[t][i]);   // ∂L_t/∂y_t  (MSE)
+    addOuterInto(g.dWhy, dy, hs[t+1]);
+    g.dby = vadd(g.dby, dy);
+    const dh = vadd(matVec(transpose(model.Why), dy), dhNext);   // total grad on h_t
+    dhNorms[t] = norm2(dh);
+    const da = dh.map((q,i)=> q*(1 - hs[t+1][i]*hs[t+1][i]));     // through tanh: ⊙(1−h²)
+    g.dbh = vadd(g.dbh, da);
+    addOuterInto(g.dWxh, da, X[t]);
+    addOuterInto(g.dWhh, da, hs[t]);              // h_{t-1} = hs[t]
+    dhNext = matVec(transpose(model.Whh), da);    // grad flowing to h_{t-1}
+  }
+  g.dhNorms = dhNorms;
+  return g;
+}
+
+// ‖∂h_T/∂h_k‖ vs distance (t−k): product of per-step Jacobians diag(1−h²)·Whh.
+function jacProductNorms(model, fwd){
+  const K=fwd.K; let P=ident(K); const norms=[];
+  for(let t=fwd.T; t>=1; t--){
+    const D = fwd.hs[t].map(h=>1-h*h);
+    const J = model.Whh.map((row,i)=> row.map(w=> D[i]*w));   // diag(D)·Whh
+    P = matMul(P, J);
+    norms.push(fro(P));
+  }
+  return norms;   // norms[0] = distance 1
+}
+
+function lossOf(model){ return computeLoss(model, forward(model)); }
+// central finite-difference gradient of total loss w.r.t. one scalar parameter.
+// Handles both matrices (Wxh/Whh/Why → param[i][j]) and vectors (bh/by → param[i]).
+function numericGrad(model, name, i, j, eps=1e-5){
+  const m1=clone(model), m2=clone(model);
+  const isMat = Array.isArray(model[name][i]);
+  if(isMat){ m1[name][i][j]+=eps; m2[name][i][j]-=eps; }
+  else     { m1[name][i]+=eps;    m2[name][i]-=eps;    }
+  return (lossOf(m1)-lossOf(m2))/(2*eps);
+}
+
+function flatGrad(g){ return [].concat(...g.dWxh, ...g.dWhh, ...g.dWhy, g.dbh, g.dby); }
+function gradNorm(g){ return norm2(flatGrad(g)); }
+function clipByNorm(g, thr){
+  const n=gradNorm(g); if(n<=thr||thr<=0) return {clipped:g, norm:n, scale:1, clippedNorm:n};
+  const s=thr/n; const sc=M=>M.map(r=>r.map(x=>x*s)); const sv=v=>v.map(x=>x*s);
+  const clipped={dWxh:sc(g.dWxh),dWhh:sc(g.dWhh),dWhy:sc(g.dWhy),dbh:sv(g.dbh),dby:sv(g.dby)};
+  return {clipped, norm:n, scale:s, clippedNorm:thr};
+}
+
+window.__rnn = { forward, computeLoss, backward, jacProductNorms, numericGrad,
+                 clipByNorm, gradNorm, lossOf, softmax, clone, matMul, transpose };
+
+/* ================================================================
+   SEED  (scalar oracle: d=K=L=1, Wxh=0.5, Whh=w, x=[1,0,0])
+   ================================================================ */
+function seedModel(){
+  return {
+    Wxh:[[0.5]], Whh:[[0.9]], Why:[[1.0]], bh:[0], by:[0],
+    X:[[1],[0],[0]], Y:[[0],[0],[0]], mask:[true,true,true], softmax:false,
+  };
+}
+
+/* ================================================================
+   SIM / TRANSPORT (shared). No weight update in this build — we
+   visualize one forward sweep then BPTT. Phases (one Step each):
+     1..T forward (reveal h_t,y_t) · T+1 loss · T+2..2T+1 backward (t=T..1)
+   pos 0 = initial.
+   ================================================================ */
+const Sim = {
+  base: seedModel(),
+  pos: 0,
+  cache: null,
+  T(){ return this.base.X.length; },
+  maxPos(){ return 2*this.T()+1; },
+  recompute(){
+    const fwd=forward(this.base);
+    this.cache={ fwd, loss:computeLoss(this.base,fwd), grads:backward(this.base,fwd),
+                 jac:jacProductNorms(this.base,fwd) };
+  },
+  reset(full){ if(full) this.base=seedModel(); this.pos=0; this.recompute(); },
+  step(){ if(this.pos<this.maxPos()) this.pos++; },
+  back(){ if(this.pos>0) this.pos--; },
+  phaseLabel(){
+    const T=this.T(), p=this.pos;
+    if(p===0) return 'initial';
+    if(p<=T) return `forward → t=${p}`;
+    if(p===T+1) return 'compute loss L=ΣLₜ';
+    const bt = T - (p-(T+1)) + 1;     // backward time index, T down to 1
+    return `backward ← t=${bt}`;
+  },
+  // forward revealed up to time:
+  fwdReached(){ return Math.min(this.pos, this.T()); },
+  lossShown(){ return this.pos>=this.T()+1; },
+  // backward reached time t (gradient arrow active) once pos crossed
+  bwdActiveTime(){
+    const T=this.T();
+    if(this.pos<=T+1) return T+1;     // none yet
+    return T - (this.pos-(T+1)) + 1;
+  },
+};
+Sim.recompute();
+window.__sim = Sim;
+
+/* ================================================================
+   RENDER
+   ================================================================ */
+const $ = id => document.getElementById(id);
+const fmt = (n,d=6) => (n===null||n===undefined||Number.isNaN(n)) ? '—'
+  : (!isFinite(n) ? (n>0?'∞':'−∞') : (Math.abs(n)>=1e4? n.toExponential(2) : n.toFixed(d)));
+const fmt3 = n => fmt(n,3);
+
+function valColor(v, max){
+  const t = Math.max(-1, Math.min(1, v/(max||1)));
+  if(t>=0){ const r=Math.round(255+(43-255)*t), g=Math.round(255+(123-255)*t), b=Math.round(255+(214-255)*t); return `rgb(${r},${g},${b})`; }
+  const a=-t; const r=Math.round(255+(224-255)*a), g=Math.round(255+(138-255)*a), b=Math.round(255+(43-255)*a); return `rgb(${r},${g},${b})`;
+}
+function regimeOf(){
+  const factor=Sim.cache.jac.at(-1);
+  const cls=factor<.98?'van':factor>1.02?'exp':'crit';
+  return {cls,txt:({van:'Shrinking',exp:'Growing',crit:'Stable'})[cls]+' · '+Number(factor.toPrecision(3))+'×'};
+}
+function renderMath(){
+  if(window.renderMathInElement && !window.__katexFailed){
+    try{ renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]}); }catch(e){}
+  }
+}
+function selectTab(which){
+  const intu = which==='intuition';
+  $('tabIntuition').setAttribute('aria-selected', intu);
+  $('tabRigorous').setAttribute('aria-selected', !intu);
+  $('viewIntuition').classList.toggle('active', intu);
+  $('viewRigorous').classList.toggle('active', !intu);
+  if(intu) drawIntuition(); else {setPlaying(false);renderRigorous()}
+}
+$('tabIntuition').onclick=()=>selectTab('intuition');
+$('tabRigorous').onclick=()=>selectTab('rigorous');
+
+/* ---------------- INTUITION: unrolled SVG ---------------- */
+const SVGNS='http://www.w3.org/2000/svg';
+function mk(tag,attrs){ const e=document.createElementNS(SVGNS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); return e; }
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+const duration=()=>1600-Number($('iSpeed').value);
+function guide(){
+  const T=Sim.T(), p=Sim.pos, {fwd,loss,grads,jac}=Sim.cache;
+  const t=p<=T?p:Sim.bwdActiveTime(), d=T+1-t;
+  const m=Sim.base;
+  let stage,title,note,math;
+  if(!p){
+    stage='Forward pass';title='One cell, many steps';
+    note='The same cell reads each input in order. It passes its hidden state to the next step as memory.';
+    math='Initial state  h₀ = 0\nShared weight  w = '+m.Whh[0][0];
+  }else if(p<=T){
+    stage='Forward pass';title='Read input '+t;
+    note='Combine the input with the previous hidden state. Apply tanh to get the new memory, then compute the output.';
+    math='h'+t+' = tanh('+fmt(fwd.as[t-1][0],4)+')\nHidden state = '+fmt(fwd.hs[t][0],5);
+  }else if(p===T+1){
+    stage='Sequence loss';title='Measure the error';
+    note='Compare each included output with its target. Add the individual losses before tracing the error backward.';
+    math='Included steps = '+m.mask.filter(Boolean).length+'\nTotal loss = '+fmt(loss);
+  }else{
+    stage='Backpropagation through time';title='Trace step '+t+' → '+(t-1);
+    note='Red arrows track how sensitive the final state is to earlier states. Each step multiplies that sensitivity by the local derivative.';
+    math='Local factor = '+fmt((1-fwd.hs[t][0]**2)*m.Whh[0][0],4)+'\nSensitivity = '+Number(jac[d-1].toPrecision(4))+'×';
+  }
+  $('stage').textContent=stage;$('action').textContent=title;$('explain').textContent=note;
+  $('detail').textContent=math;$('iPhase').textContent=Sim.phaseLabel();
+  $('counter').textContent='Step '+p+' of '+Sim.maxPos();
+  $('seek').max=Sim.maxPos();$('seek').value=p;
+  $('iT').value=$('iTval').textContent=T;
+  $('iW').value=m.Whh[0][0];$('iWval').textContent=m.Whh[0][0].toFixed(2);
+  const reg=regimeOf();$('iRegime').className='regime '+reg.cls;$('iRegime').textContent=reg.txt;
+}
+function drawIntuition(){
+  guide();
+  const svg=$('netsvg'),wrap=$('netwrap'),T=Sim.T(),p=Sim.pos,{fwd,jac}=Sim.cache;
+  svg.replaceChildren();$('tip').classList.remove('show');
+  const W=Math.max(600,130+T*133), H=332;
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  svg.style.minWidth=(T<=3?Math.min(420,wrap.clientWidth):W*.73)+'px';
+  const x=t=>145+(t-1)*(W-212)/(T-1), b=Sim.bwdActiveTime(),back=b<=T;
+  const color=k=>'var(--'+k+')';
+  const add=(tag,attrs)=>svg.appendChild(mk(tag,attrs));
+  const label=(X,Y,txt,c='ink',size=14)=>add('text',{x:X,y:Y,fill:color(c),'text-anchor':'middle','font-size':size,'font-weight':600}).textContent=txt;
+  const rect=(X,Y,w,h,c,fill='panel')=>add('rect',{x:X-w/2,y:Y-h/2,width:w,height:h,rx:10,fill:color(fill),stroke:color(c),'stroke-width':1.7});
+  const defs=add('defs',{});
+  for(const key of ['wxh','whh','why','grad']){
+    const marker=mk('marker',{id:key,markerUnits:'userSpaceOnUse',markerWidth:9,markerHeight:10,refX:8,refY:5,orient:'auto'});
+    marker.append(mk('path',{d:'M0 0 L9 5 L0 10 Z',fill:color(key)}));defs.append(marker);
+  }
+  function arrow(x1,y1,x2,y2,key,opacity,active,delay=0,length=.55,weight=2){
+    add('line',{x1,y1,x2,y2,stroke:color(key),'stroke-width':weight,opacity,'marker-end':'url(#'+key+')'});
+    if(!active||motion.matches)return;
+    const dot=add('circle',{r:3+weight*.65,fill:color(key),stroke:'white',class:'pulse',opacity:0});
+    dot.style.filter='drop-shadow(0 0 5px '+color(key)+')';
+    dot.animate([0,.18,.82,1].map(k=>({opacity:k===0||k===1?0:1,
+      transform:'translate('+(x1+(x2-x1)*k)+'px,'+(y1+(y2-y1)*k)+'px)'})),
+      {duration:duration()*length,delay:duration()*delay});
+  }
+  // The loop and its unrolled copies use the same recurrent weight.
+  rect(49,48,64,34,'whh','surface');label(49,53,'RNN','whh');
+  add('path',{d:'M 67 30 C 90 -2 5 -2 29 30',fill:'none',stroke:color('whh'),'stroke-width':2,'marker-end':'url(#whh)'});
+  label(49,84,'Shared','muted',12);
+  label(34,175,'h₀ = 0','muted',13);
+  for(let t=1;t<=T;t++){
+    const X=x(t), active=p===t||b===t, shown=t<=Sim.fwdReached();
+    const left=t===1?62:x(t-1)+44, h=fwd.hs[t][0];
+    label(X,24,'t = '+t,active?(back?'grad':'whh'):'muted');
+    rect(X,61,86,38,shown?'why':'line','surface');
+    label(X,66,shown?'y '+fmt(fwd.ys[t-1][0],3):'y'+t,'why');
+    arrow(X,137,X,81,'why',shown?1:.32,p===t,.56,.43);
+    arrow(left,166,X-45,166,'whh',shown?1:.32,p===t);
+    arrow(X,269,X,205,'wxh',shown?1:.4,p===t);
+    rect(X,290,86,40,'wxh','surface');
+    label(X,295,'x '+Number(Sim.base.X[t-1][0].toPrecision(3)),'wxh');
+    const box=rect(X,171,88,66,active?(back?'grad':'whh'):shown?'whh':'line','surface');
+    box.dataset.t=t;box.style.cursor='pointer';box.setAttribute('tabindex','0');
+    box.setAttribute('role','button');box.setAttribute('aria-label','Inspect hidden state '+t);
+    if(active)box.style.filter='drop-shadow(0 0 7px '+color(back?'grad':'whh')+')';
+    box.onmouseenter=box.onfocus=()=>showTip(t);
+    box.onblur=box.onmouseleave=()=>$('tip').classList.remove('show');
+    box.onclick=()=>{setPlaying(false);Sim.pos=t;drawIntuition()};
+    box.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();box.onclick()}};
+    label(X,159,'h'+t,'muted',12);
+    label(X,179,shown?fmt(h,4):'—','ink',15);
+    add('line',{x1:X-33,x2:X+33,y1:191,y2:191,stroke:color('line'),'stroke-width':5});
+    if(shown)add('line',{x1:X,x2:X+33*h,y1:191,y2:191,stroke:color(h<0?'neg':'pos'),'stroke-width':5});
+    if(t>=b){
+      const mag=jac[T-t], strength=mag/(1+mag);
+      arrow(X-45,195,left,195,'grad',.4+.6*strength,b===t,.12,.83,1+6*strength);
+      label((left+X-45)/2,219,Number(mag.toPrecision(2))+'×','grad',11);
+    }
+  }
+  // Unroll the shared cell before stepping through its copies.
+  if(!p&&!motion.matches){
+    const copies=mk('g',{});
+    for(const element of [...svg.children].slice(6))copies.append(element);
+    svg.append(copies);
+    copies.animate([{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0 0 0)'}],
+      {duration:600,easing:'ease-out'});
+  }
+  const focus=back?b:Math.min(p,T);
+  if(!p)wrap.scrollLeft=0;
+  else if(wrap.scrollWidth>wrap.clientWidth)wrap.scrollLeft=x(focus)*svg.clientWidth/W-wrap.clientWidth/2;
+  drawDecay($('decayCanvas'),jac,'Steps backward','');
+  renderIReadout();
+}
+function showTip(t){
+  const tip=$('tip'), wrap=$('netwrap'), svg=$('netsvg'), fwd=Sim.cache.fwd;
+  let box=null; svg.querySelectorAll('rect[data-t]').forEach(r=>{ if(+r.dataset.t===t) box=r; });
+  if(!box) return;
+  const cb=box.getBoundingClientRect(), wb=wrap.getBoundingClientRect();
+  const h=fwd.hs[t][0], a=fwd.as[t-1][0], y=fwd.ys[t-1][0];
+  tip.innerHTML=`<b>t = ${t}</b><br>pre-act = <span class="num">${fmt(a)}</span><br>h = tanh = <span class="num">${fmt(h)}</span><br>y = <span class="num">${fmt(y)}</span>`;
+  tip.classList.add('show');
+  const tb=tip.getBoundingClientRect();
+  let x=cb.left-wb.left+cb.width/2-tb.width/2; let yy=cb.top-wb.top-tb.height-8;
+  x=Math.max(2,Math.min(x,wb.width-tb.width-2)); if(yy<2) yy=cb.top-wb.top+cb.height+8;
+  tip.style.left=(x+wrap.scrollLeft)+'px'; tip.style.top=yy+'px';
+}
+function renderIReadout(){
+  const fwd=Sim.cache.fwd, ro=$('iReadout'); ro.innerHTML='';
+  const reached=Sim.fwdReached();
+  for(let t=1;t<=Sim.T();t++){
+    const r=document.createElement('div'); r.className='row';
+    const shown=t<=reached;
+    r.innerHTML=`<span>h<sub>${t}</sub></span><span class="num">${shown?fmt(fwd.hs[t][0]):'—'}</span>`;
+    ro.appendChild(r);
+  }
+  if(Sim.lossShown()){ const r=document.createElement('div'); r.className='row'; r.style.fontWeight='700';
+    r.innerHTML=`<span>L = Σ Lₜ</span><span class="num">${fmt(Sim.cache.loss)}</span>`; ro.appendChild(r); }
+}
+
+/* ---------- decay curve (shared) ---------- */
+function drawDecay(cv, norms, xlab, ylab){
+  const ctx=cv.getContext('2d'); const W=cv.width, H=cv.height; ctx.clearRect(0,0,W,H);
+  const intuition=cv.id==='decayCanvas';
+  const css=getComputedStyle(document.documentElement);
+  const col=name=>css.getPropertyValue('--'+name).trim();
+  const values=intuition?[1,...norms]:norms;
+  const logs=values.map(v=>Math.log10(Math.max(v,1e-12)));
+  const lo=Math.min(-.1,...logs), hi=Math.max(.1,...logs);
+  const px=i=>104+(W-145)*i/(values.length-1);
+  const py=v=>28+(H-105)*(hi-v)/(hi-lo);
+  ctx.textAlign='right';ctx.font='21px system-ui';ctx.fillStyle=col('muted');
+  for(const val of [hi,0,lo]){
+    const Y=py(val);
+    ctx.strokeStyle=col(val===0?'muted':'line');ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(104,Y);ctx.lineTo(W-40,Y);ctx.stroke();
+    if(val===0||Math.abs(Y-py(0))>25)ctx.fillText(Number((10**val).toPrecision(3)),94,Y+7);
+  }
+  const active=intuition?Math.max(0,Sim.pos-Sim.T()-1):-1;
+  ctx.strokeStyle=col('grad');ctx.lineWidth=4;ctx.beginPath();
+  logs.forEach((v,i)=>ctx.lineTo(px(i),py(v)));ctx.stroke();
+  ctx.textAlign='center';
+  logs.forEach((v,i)=>{
+    ctx.fillStyle=col('grad');ctx.beginPath();ctx.arc(px(i),py(v),i===active?11:6,0,7);ctx.fill();
+    ctx.fillStyle=col('muted');ctx.fillText(i,px(i),H-43);
+  });
+  ctx.fillText(xlab,W/2+24,H-10);
+}
+
+function theme(dark){
+  document.documentElement.classList.toggle('dark',dark);
+  $('theme').textContent=dark?'☀ Light':'☾ Dark';
+  const preference=dark?'dark':'light';
+  try{localStorage.setItem('lab-theme',preference);localStorage.setItem('rnn-theme',preference)}catch{}
+  if(location.protocol==='file:')document.querySelector('.labHome').href='index.html?theme='+preference;
+  drawDecay($('decayCanvas'),Sim.cache.jac,'Steps backward');
+  drawDecay($('rDecayCanvas'),Sim.cache.grads.dhNorms.slice().reverse(),'Steps backward');
+}
+let initial=new URLSearchParams(location.search).get('theme');
+if(initial!=='dark'&&initial!=='light'){
+  try{initial=localStorage.getItem('lab-theme')||localStorage.getItem('rnn-theme')}catch{}
+  initial=initial||'dark';
+}
+theme(initial==='dark');
+$('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
+$('preset').onchange=()=>{
+  setPlaying(false);
+  const choice=$('preset').value;
+  Sim.reset(true);
+  if(choice!=='seed'){
+    Sim.base.X[0][0]=.01;
+    Sim.base.Whh[0][0]=choice==='grow'?1.75:.4;
+    setSeqLen(6);
+  }
+  drawIntuition();
+};
+$('seek').oninput=()=>{setPlaying(false);Sim.pos=Number($('seek').value);drawIntuition()};
+
+let playTimer=null;
+function setPlaying(on){
+  if(playTimer)clearTimeout(playTimer);
+  playTimer=null;
+  $('iPlay').textContent=on?'⏸ Pause':'▶ Play';
+  const animations=$('netsvg').getAnimations({subtree:true});
+  if(!on){animations.forEach(a=>a.pause());return}
+  function tick(){
+    if(Sim.pos===Sim.maxPos()){setPlaying(false);return}
+    Sim.step();drawIntuition();
+    playTimer=setTimeout(tick,duration());
+  }
+  if(Sim.pos===Sim.maxPos()) Sim.pos=0;
+  if(Sim.pos===0) tick();
+  else{
+    animations.forEach(a=>a.play());
+    playTimer=setTimeout(tick,duration());
+  }
+}
+$('iPlay').onclick=()=> setPlaying(!playTimer);
+$('iStep').onclick=()=>{ setPlaying(false); Sim.step(); drawIntuition(); };
+$('iBack').onclick=()=>{ setPlaying(false); Sim.back(); drawIntuition(); };
+$('iReset').onclick=()=>{ setPlaying(false); Sim.pos=0; drawIntuition(); };
+$('iSpeed').oninput=()=>{ if(playTimer){ setPlaying(false); setPlaying(true);} };
+$('iT').oninput=()=>{$('preset').value='custom'; setSeqLen(+$('iT').value); $('iTval').textContent=$('iT').value; setPlaying(false); drawIntuition(); };
+$('iW').oninput=()=>{setPlaying(false);$('preset').value='custom'; Sim.base.Whh[0][0]=+$('iW').value; $('iWval').textContent=(+$('iW').value).toFixed(2); Sim.pos=0; Sim.recompute(); drawIntuition(); };
+
+function setSeqLen(T){
+  const b=Sim.base; const d=b.Wxh[0].length, L=b.Why.length;
+  while(b.X.length<T){ b.X.push(zeros(d)); b.Y.push(zeros(L)); b.mask.push(true); }
+  while(b.X.length>T){ b.X.pop(); b.Y.pop(); b.mask.pop(); }
+  Sim.pos=0; Sim.recompute();
+}
+
+/* ---------------- RIGOROUS ---------------- */
+function renderRigorous(){
+  $('rTval').textContent=Sim.T();
+  $('rT').value=Sim.T();
+  $('rW').value=Sim.base.Whh[0][0]; $('rWval').textContent=Sim.base.Whh[0][0].toFixed(2);
+  renderWeightEditor(); renderSeqEditor(); renderSteps(); renderGrads(); renderFD();
+  const reg=regimeOf(); const rb=$('rRegime'); rb.className='regime '+reg.cls; rb.textContent=reg.txt;
+  drawDecay($('rDecayCanvas'), Sim.cache.grads.dhNorms.slice().reverse(), 'distance from last step', '‖∂L/∂hₖ‖');
+  renderJacReadout();
+  $('rPhase').textContent=Sim.phaseLabel();
+  renderConventions();
+  renderMath();
+}
+function scalarField(label, get, set){
+  const wrap=document.createElement('div'); wrap.className='matrow';
+  wrap.innerHTML=`<span class="name">${label}</span>`;
+  const inp=document.createElement('input'); inp.className='numf'; inp.value=get();
+  inp.onchange=()=>{ const v=parseFloat(inp.value); if(!Number.isNaN(v)){ set(v); editChanged(); } };
+  wrap.appendChild(inp); return wrap;
+}
+function renderWeightEditor(){
+  const box=$('weightEditor'); box.innerHTML=''; const b=Sim.base;
+  box.appendChild(scalarField('W<sub>xh</sub>',()=>b.Wxh[0][0],v=>b.Wxh[0][0]=v));
+  box.appendChild(scalarField('W<sub>hh</sub>',()=>b.Whh[0][0],v=>b.Whh[0][0]=v));
+  box.appendChild(scalarField('W<sub>hy</sub>',()=>b.Why[0][0],v=>b.Why[0][0]=v));
+  box.appendChild(scalarField('b<sub>h</sub>',()=>b.bh[0],v=>b.bh[0]=v));
+  box.appendChild(scalarField('b<sub>y</sub>',()=>b.by[0],v=>b.by[0]=v));
+}
+function renderSeqEditor(){
+  const box=$('seqEditor'); box.innerHTML='';
+  const t=document.createElement('table'); t.className='seq';
+  let rh='<tr><td class="lab">t</td>', rx='<tr><td class="lab">input x</td>', ry='<tr><td class="lab">target y</td>';
+  for(let i=0;i<Sim.T();i++){
+    rh+=`<td style="text-align:center;color:var(--muted);font-size:11px">${i+1}</td>`;
+    rx+=`<td><input class="numf" style="width:56px" data-k="x" data-i="${i}" value="${Sim.base.X[i][0]}"></td>`;
+    ry+=`<td><input class="numf" style="width:56px" data-k="y" data-i="${i}" value="${Sim.base.Y[i][0]}"></td>`;
+  }
+  t.innerHTML=rh+'</tr>'+rx+'</tr>'+ry+'</tr>'; box.appendChild(t);
+  box.querySelectorAll('input[data-k]').forEach(inp=> inp.onchange=()=>{
+    const v=parseFloat(inp.value); if(Number.isNaN(v)) return;
+    (inp.dataset.k==='x'?Sim.base.X:Sim.base.Y)[+inp.dataset.i][0]=v; editChanged();
+  });
+}
+function renderSteps(){
+  const fwd=Sim.cache.fwd, ro=$('rSteps'); ro.innerHTML='';
+  for(let t=1;t<=Sim.T();t++){
+    const r=document.createElement('div'); r.className='row';
+    r.innerHTML=`<span>t=${t}: &nbsp; h=<span class="num">${fmt(fwd.hs[t][0])}</span></span>
+                 <span class="num">y=${fmt(fwd.ys[t-1][0])}</span>`;
+    ro.appendChild(r);
+  }
+  const r=document.createElement('div'); r.className='row'; r.style.fontWeight='700';
+  r.innerHTML=`<span>total loss L</span><span class="num">${fmt(Sim.cache.loss)}</span>`; ro.appendChild(r);
+}
+function renderGrads(){
+  const g=Sim.cache.grads, ro=$('gradReadout'); ro.innerHTML='';
+  const rows=[['∂L/∂W_xh',g.dWxh[0][0]],['∂L/∂W_hh',g.dWhh[0][0]],['∂L/∂W_hy',g.dWhy[0][0]],['∂L/∂b_h',g.dbh[0]],['∂L/∂b_y',g.dby[0]]];
+  rows.forEach(([k,v])=>{ const r=document.createElement('div'); r.className='row';
+    r.innerHTML=`<span>${k}</span><span class="num">${fmt(v)}</span>`; ro.appendChild(r); });
+  // clipping
+  const thr=parseFloat($('rClip').value)||0;
+  const cl=clipByNorm(g,thr);
+  const cr=$('clipReadout'); cr.innerHTML='';
+  const add=(k,v,extra)=>{ const r=document.createElement('div'); r.className='row';
+    r.innerHTML=`<span>${k}</span><span class="num">${v}${extra||''}</span>`; cr.appendChild(r); };
+  add('‖g‖ (unclipped)', fmt(cl.norm,4));
+  add('‖g‖ (clipped)', fmt(cl.clippedNorm,4), cl.scale<1?` <span style="color:var(--grad)">(scaled ×${fmt(cl.scale,3)})</span>`:' (no clip)');
+}
+function renderJacReadout(){
+  const jac=Sim.cache.jac;
+  const w=Sim.base.Whh[0][0];
+  $('jacReadout').innerHTML = `Final-state sensitivity multiplies the factors (1−h²)·w. `+
+    `‖∂h<sub>T</sub>/∂h<sub>0</sub>‖ over ${jac.length} steps = <span class="chip">${fmt(jac[jac.length-1],4)}</span>`;
+}
+function renderFD(){
+  const m=Sim.base;
+  const aWhh=Sim.cache.grads.dWhh[0][0], nWhh=numericGrad(m,'Whh',0,0);
+  const aWxh=Sim.cache.grads.dWxh[0][0], nWxh=numericGrad(m,'Wxh',0,0);
+  const ro=$('fdReadout'); ro.innerHTML='';
+  const row=(k,a,n)=>{ const r=document.createElement('div'); r.className='row';
+    const ok=Math.abs(a-n)<1e-4;
+    r.innerHTML=`<span>${k}</span><span class="num">analytic ${fmt(a,6)} · numeric ${fmt(n,6)} <span style="color:${ok?'var(--good)':'var(--grad)'}">${ok?'✓':'✗'}</span></span>`;
+    ro.appendChild(r); };
+  row('∂L/∂W_hh', aWhh, nWhh); row('∂L/∂W_xh', aWxh, nWxh);
+}
+function renderConventions(){
+  $('conv').innerHTML=`<b>Conventions used:</b> naming
+   $h_t=\\tanh(W_{xh}x_t+W_{hh}h_{t-1}+b_h)$, $y_t=W_{hy}h_t+b_y$, $h_0=0$
+   (some texts write $U/W/V$ for $W_{xh}/W_{hh}/W_{hy}$). Loss $L=\\sum_t L_t$ with per-step MSE
+   $\\tfrac12\\lVert y_t-\\hat y_t\\rVert^2$. BPTT sums the shared-weight gradients over time
+   $\\partial L/\\partial W=\\sum_t \\partial L_t/\\partial W$; the backward recurrence multiplies by
+   $\\operatorname{diag}(\\tanh'(\\cdot))\\,W_{hh}^{\\top}$ once per step. Seed is scalar
+   ($d=K=L=1$) so values are hand-checkable; the engine itself is general $K$.
+   ${(window.__katexFailed||window.__katexCSSFailed)?'<br><i>(KaTeX unavailable — showing plain math.)</i>':''}`;
+}
+function editChanged(){ $('preset').value='custom'; Sim.pos=0; Sim.recompute(); renderRigorous(); }
+$('rStep').onclick=()=>{ Sim.step(); $('rPhase').textContent=Sim.phaseLabel(); };
+$('rBack').onclick=()=>{ Sim.back(); $('rPhase').textContent=Sim.phaseLabel(); };
+$('rReset').onclick=()=>{$('preset').value='seed'; Sim.reset(true); renderRigorous(); };
+$('rT').oninput=()=>{$('preset').value='custom'; setSeqLen(+$('rT').value); renderRigorous(); };
+$('rW').oninput=()=>{ Sim.base.Whh[0][0]=+$('rW').value; editChanged(); };
+$('rClip').onchange=()=> renderGrads();
+
+/* ---------------- init ---------------- */
+window.addEventListener('resize', ()=>{ if($('viewIntuition').classList.contains('active')) drawIntuition(); });
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=> drawIntuition());
+window.addEventListener('load', ()=>{ renderMath(); drawIntuition(); });
+selectTab('intuition');
+</script>
+</body>
+</html>

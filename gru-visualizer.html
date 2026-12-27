@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GRU Visualizer — reset &amp; update gates, the convex-combination state update</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
+      onerror="window.__katexCSSFailed=true">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"
+        onerror="window.__katexFailed=true"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onerror="window.__katexFailed=true"></script>
+
+<style>
+:root{
+  --bg:#f7f8fa; --panel:#ffffff; --ink:#1c2230; --muted:#6b7480; --line:#e2e6ec;
+  --pos:#2b7bd6; --neg:#e08a2b; --grad:#d63b3b; --accent:#3a6df0; --good:#1f9d57;
+  --carrier:#7c3aed;     /* hidden-state carrier */
+  --reset:#e08a2b; --update:#2b7bd6; --cand:#0d9488;
+  --radius:12px;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box} html,body{margin:0;padding:0}
+body{background:var(--bg); color:var(--ink); line-height:1.45;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased;}
+.num{font-family:var(--mono); font-variant-numeric:tabular-nums}
+header{padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel);
+  display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;}
+header h1{font-size:16px; margin:0; font-weight:650}
+header .sub{color:var(--muted); font-size:12.5px}
+.tabs{display:flex; gap:6px; margin-left:auto}
+.tab{border:1px solid var(--line); background:#fff; color:var(--ink); padding:7px 16px; border-radius:999px;
+  cursor:pointer; font-size:13.5px; font-weight:550;}
+.tab[aria-selected="true"]{background:var(--accent); color:#fff; border-color:var(--accent)}
+.tab:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+main{padding:18px; max-width:1280px; margin:0 auto}
+.view{display:none} .view.active{display:block}
+.panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px}
+.grid2{display:grid; grid-template-columns:1fr 360px; gap:16px}
+@media(max-width:900px){ .grid2{grid-template-columns:1fr} }
+.controls{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px}
+button.ctrl{border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px;
+  padding:7px 12px; font-size:13px; cursor:pointer; font-weight:550;}
+button.ctrl:hover{border-color:var(--accent)}
+button.ctrl:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button.ctrl.primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+button.ctrl.on{background:#ecfdf3; border-color:#9ad6b0; color:#15803d}
+.controls label{font-size:12.5px; color:var(--muted); display:flex; gap:6px; align-items:center}
+input[type=range]{accent-color:var(--accent)}
+.phasebadge{font-size:12px; color:var(--muted)} .phasebadge b{color:var(--ink)}
+.netwrap{position:relative; width:100%; overflow-x:auto}
+svg.net{width:100%; height:auto; display:block; min-width:560px}
+.tip{position:absolute; pointer-events:none; z-index:5; background:#10141c; color:#fff; padding:7px 9px;
+  border-radius:8px; font-size:12px; box-shadow:0 6px 18px rgba(0,0,0,.18); max-width:250px; opacity:0; transition:opacity .12s;}
+.tip.show{opacity:1} .tip .num{color:#9ad}
+.legend{display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px}
+.swatch{display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:4px}
+.readout{font-size:13px}
+.readout .row{display:flex; justify-content:space-between; gap:10px; padding:3px 0; border-bottom:1px dashed var(--line)}
+.readout .row:last-child{border-bottom:none}
+/* interpolation widget */
+canvas.plot{width:100%; height:150px; border:1px solid var(--line); border-radius:8px; background:#fff}
+input.numf{width:64px; font-family:var(--mono); font-variant-numeric:tabular-nums; border:1px solid var(--line);
+  border-radius:6px; padding:5px 6px; font-size:12.5px;}
+input.numf:focus-visible{outline:2px solid var(--accent)}
+select.sel{border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; background:#fff}
+table.seq{border-collapse:collapse; font-size:13px} table.seq td{padding:3px 6px}
+table.seq td.lab{color:var(--muted); font-size:12px; white-space:nowrap}
+.wrow{display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:5px 0; font-size:12.5px}
+.wrow .nm{width:56px; color:var(--muted)} .wrow .sub{font-size:10.5px; color:var(--muted)}
+.note{font-size:12px; color:var(--muted); background:#fbfbfd; border:1px dashed var(--line); border-radius:10px; padding:10px 12px; margin-top:12px}
+.note b{color:var(--ink)}
+.contrast{background:#f5f3ff; border:1px solid #ddd6fe; border-radius:10px; padding:10px 12px; font-size:12.5px; margin-top:10px}
+.contrast b{color:#6d28d9}
+h2.sec{font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px}
+.chip{background:#eef2fb; border:1px solid #d8e0f5; border-radius:7px; padding:3px 8px; font-family:var(--mono); font-size:12px}
+.chip.res{background:#e8f6ee; border-color:#bfe6cd}
+.pill{display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:#eef2f7; color:var(--muted)}
+@media(prefers-reduced-motion:reduce){ *{transition:none !important; animation:none !important} }
+@media(max-width:520px){ main{padding:12px} .cmp{grid-template-columns:1fr} }
+:root{--bg:#f3f6fb;--muted:#54647b;--line:#d8e1ee;--pos:#1561da;--neg:#ab5400;--grad:#c92e48;--accent:#195de2;--glow:#bddaff;--surface:#eef4ff}
+:root.dark{color-scheme:dark;--bg:#070f20;--panel:#0e1a30;--surface:#152641;--ink:#eef5ff;--muted:#afc1dc;--line:#293d5b;--pos:#65beff;--neg:#ffb555;--grad:#ff7089;--good:#53e3af;--glow:#194d92}
+header{padding:14px max(4vw,calc(50vw - 590px));gap:12px}
+header h1,.heading,.metric{display:flex;align-items:center;gap:10px}
+header h1{font-size:19px;letter-spacing:-.6px}
+main{max-width:1220px;padding:24px 20px}
+.heading,.metric{justify-content:space-between}
+.heading{margin-bottom:18px;flex-wrap:wrap}
+.heading h2{margin:3px 0 0;font-size:clamp(26px,3vw,36px);letter-spacing:-1.3px;line-height:1.15}
+small{font-size:11px;letter-spacing:1.5px;font-weight:750;color:var(--pos)}
+.phasebadge{font:13px var(--mono)}
+.panel{min-width:0;padding:22px;border-radius:18px;box-shadow:0 6px 24px #08183808;overflow:auto}
+.tab,button.ctrl,.miniBtn,select.sel,input.numf,.note,.chain,.chip,.chip.res,canvas.loss{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tab,button.ctrl{border-radius:9px;padding:10px 15px;font-size:14px}
+button:hover{filter:brightness(1.09)}
+#iPlay{min-width:100px}
+.board{display:flex;flex-direction:column;justify-content:center}
+
+:root{--wxh:var(--pos);--whh:#7851d6;--why:#00826d}
+:root.dark{--whh:#ba9aff;--why:#48e4c5}
+.board{gap:16px;align-self:start}
+#viewIntuition .heading h2{font-size:clamp(24px,3vw,34px)}
+#viewIntuition small{text-transform:uppercase}
+
+.net line{pointer-events:none}
+@media(min-width:961px) and (max-height:890px){
+  header{padding-block:9px}
+  main{padding-top:12px}
+  .heading{margin-bottom:12px}
+  .board{padding:16px;gap:10px}
+  .config{padding-block:9px}
+}
+.grid2{grid-template-columns:minmax(0,1fr) 340px}
+.netwrap{background:radial-gradient(var(--line) .75px,transparent .9px) center/18px 18px;overflow-y:hidden}
+.net text,.net .pulse{pointer-events:none}
+.net rect[data-t]:focus-visible,.net rect[data-t]:hover{stroke-width:4;outline:0}
+.config,.controls{margin:0}
+.config{padding:14px 18px;margin-bottom:14px;gap:20px}
+.config label{font-size:14px}
+.config b{color:var(--ink)}
+
+
+#iPlay{min-width:100px}
+#seek{width:100%;margin:0;cursor:pointer}
+aside h2{margin:5px 0;font-size:22px;letter-spacing:-.6px}
+aside p{font-size:14px;color:var(--muted);margin:6px 0 14px;min-height:61px}
+#detail{white-space:pre-line;font:14px/1.65 var(--mono);border-radius:10px;background:var(--surface);padding:12px;color:var(--pos);margin-bottom:20px}
+canvas.plot{background:var(--surface);height:auto;display:block}
+
+
+
+#viewRigorous .panel{overflow:auto;min-width:0}
+@media(max-width:960px){.grid2{grid-template-columns:minmax(0,1fr)}.config{gap:10px}.board label{margin-left:0}canvas.plot{max-width:430px}}
+@media(max-width:600px){header{padding:10px 14px}.tabs{order:3;width:100%}.tab{flex:1}#theme{margin-left:auto}main{padding:16px 10px}.panel{padding:12px}.board button.ctrl{padding:9px 7px;font-size:13px}#iPlay{min-width:73px}.board .controls{gap:6px;justify-content:center}.config input{width:95px}.config label{font-size:13px}.heading{gap:6px}.board{gap:10px}}
+
+:root{--belt:#008267;--forget:#b15400;--input:var(--pos);--cand:#7846cc;--output:#087b91}
+:root.dark{--belt:#51e7af;--forget:#ffb85b;--cand:#c39aff;--output:#55dff5}
+.config{gap:9px}
+.config label{margin-left:auto}
+.config button[aria-pressed=true]{border-color:var(--pos);color:var(--pos);background:var(--surface)}
+svg.net{min-width:0}
+.net rect[data-t]{cursor:pointer}
+.net text{pointer-events:none}
+#iGates{margin-bottom:12px}
+#iGates .row{padding:5px 0}
+.pill,.contrast{background:var(--surface);border-color:var(--line)}
+#viewRigorous .grid2>div{min-width:0}
+#detail{margin-bottom:14px}
+#viewIntuition .note{font-size:14px;line-height:1.6}
+@media(max-width:810px){.config label{margin:0}.config button.ctrl{font-size:12px;padding:8px}.config{gap:6px}}
+@media(max-width:600px){.netwrap{overflow-x:auto}svg.net{min-width:0}.board{padding:9px}.heading h2{font-size:24px}}
+
+:root{--carrier:#7040cb;--reset:var(--forget);--update:var(--pos);--cand:#007c91}
+:root.dark{--carrier:#c59cff;--cand:#54d7f2}
+#iVsLstm{border-color:var(--pos);color:var(--pos)}
+#iVsLstm[aria-pressed=true]{background:var(--accent);color:white}
+.player{display:flex;align-items:center;gap:18px;padding:12px 16px;margin-bottom:14px}
+.player .controls{flex-shrink:0;gap:8px}
+.player label{margin-left:8px}
+#iSpeed{width:80px}
+#seek{flex:1;min-width:100px}
+.caption{display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+.caption strong{font-size:18px;letter-spacing:-.4px}
+.model{padding:15px 19px}
+.model svg{margin:6px 0;background:radial-gradient(var(--line) .75px,transparent .9px) center/18px 18px}
+.mix{background:var(--surface);padding:10px 14px;border-radius:10px;font-size:13px;line-height:1.65;color:var(--muted)}
+.mix b:first-child{color:var(--carrier)}
+.mix b:last-child{color:var(--cand)}
+#forgetValue{color:var(--forget)}
+#inputValue{color:var(--input)}
+#mix{width:100%;cursor:pointer;margin:7px 0;display:block;accent-color:var(--carrier)}
+#mix::-webkit-slider-runnable-track{height:9px;border-radius:9px;background:linear-gradient(to right,var(--cand) var(--weight),var(--carrier) var(--weight))}
+#mix::-webkit-slider-thumb{margin-top:-3px}
+#restore{background:none;border:0;color:var(--pos);padding:0;font:600 13px system-ui;cursor:pointer}
+#restore:disabled{color:var(--muted);cursor:default}
+.experiments{margin-top:14px;display:flex;align-items:center;gap:24px}
+#inputs{flex:1;min-width:0}
+#sequence{display:flex;gap:10px;flex-wrap:wrap}
+#sequence label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+#sequence input{width:70px}
+#sequence .active{color:var(--pos);font-weight:bold}
+#summary{color:var(--muted);font-size:14px;margin-bottom:0}
+.experiments #plot{width:330px}
+#workspace.dual{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dual #guide{display:none}
+#chart{margin-bottom:6px}
+#viewRigorous label{max-width:100%}
+#rForm{min-width:0;max-width:100%}
+@media(max-width:900px){.player{flex-wrap:wrap;gap:8px}.player .controls{flex-shrink:1}#workspace.dual{grid-template-columns:minmax(0,1fr)}.experiments{flex-direction:column;align-items:stretch}.experiments #plot{width:100%}.player #seek{flex-basis:100%}}
+@media(max-width:600px){.player,.model,.experiments{padding:10px}.player button.ctrl{padding:9px 7px;font-size:13px}.player .controls{justify-content:center}.caption{font-size:12px}.mix{font-size:12px}.heading h2{font-size:23px}}
+.labHome{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}.labHome:hover{color:var(--pos)}
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="index.html" class="labHome" aria-label="Deep Learning Lab home"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24L16 6L27 24Z" stroke="currentColor" stroke-width="2" fill="none"/><g fill="var(--pos)"><circle cx="5" cy="24" r="4"/><circle cx="16" cy="6" r="4"/><circle cx="27" cy="24" r="4"/></g></svg>Deep Learning Lab</a></h1>
+  <div class="tabs" role="tablist" aria-label="View mode">
+    <button class="tab" id="tabIntuition" role="tab" aria-selected="true" aria-controls="viewIntuition">Intuition</button>
+    <button class="tab" id="tabRigorous"  role="tab" aria-selected="false" aria-controls="viewRigorous">Rigorous</button>
+  </div>
+  <button class="ctrl" id="theme" aria-label="Switch color theme"></button>
+</header>
+
+<main>
+  <!-- ============ INTUITION ============ -->
+  <section class="view active" id="viewIntuition" role="tabpanel" aria-labelledby="tabIntuition">
+    <div class="heading">
+      <div><small>GRU &nbsp; / &nbsp; Gated recurrent unit</small><h2 id="title">How the hidden state changes</h2></div>
+      <button class="ctrl" id="iVsLstm" aria-pressed="false" aria-controls="vsLstmBox">Compare with LSTM</button>
+    </div>
+    <div class="panel controls config">
+      <button class="ctrl" id="iSeed" aria-pressed="true">Single input</button>
+      <button class="ctrl" id="iChange" aria-pressed="false">Changing gates</button>
+      <button class="ctrl" id="iMem" aria-pressed="false">Memory retention</button>
+      <label>Time steps <input type="range" id="iT" min="2" max="8" value="2"> <b id="iTval" class="num">2</b></label>
+    </div>
+    <div class="panel player">
+        <div class="controls">
+          <button class="ctrl primary" id="iPlay">▶ Play</button>
+          <button class="ctrl" id="iBack">← Back</button>
+          <button class="ctrl" id="iStep">Step →</button>
+          <button class="ctrl" id="iReset">↺ Reset</button>
+          <label>Speed <input type="range" id="iSpeed" min="200" max="1400" value="400" step="50"></label>
+        </div>
+        <input id="seek" type="range" min="0" value="0" aria-label="Animation step">
+    </div>
+    <div class="grid2" id="workspace">
+      <div class="panel model">
+        <div class="caption"><strong style="color:var(--carrier)">GRU</strong><span>2 gates · 9 parameters</span></div>
+        <svg class="net" id="netsvg" viewBox="0 0 680 386" aria-label="GRU reset gate, candidate and hidden state update"></svg>
+        <div class="mix">
+          <div class="caption"><b id="old"></b><b id="fresh"></b></div>
+          <input type="range" min="1" max="99" step="0.1" id="mix" aria-label="Candidate percentage for all GRU steps">
+          <div class="caption"><span id="mixMode">Automatic gate</span><button id="restore">Restore gate</button></div>
+        </div>
+      </div>
+      <div class="panel model" id="vsLstmBox" style="display:none">
+        <div class="caption"><strong style="color:var(--belt)">LSTM</strong><span>3 gates · 12 parameters</span></div>
+        <svg class="net" id="lstmSvg" viewBox="0 0 680 386" aria-label="LSTM memory and hidden state on the same inputs"></svg>
+        <div class="mix">
+          <div class="caption"><b id="forgetValue"></b><b id="inputValue"></b></div>
+          <div class="caption"><span id="cellValue"></span><span id="lstmValue"></span></div>
+          <div>Forget and input gates act independently on cell memory.</div>
+        </div>
+      </div>
+      <aside class="panel" id="guide">
+        <small id="counter"></small><h2 id="action"></h2>
+        <p id="explain"></p><div id="detail"></div>
+        <div id="plot"><h2 class="sec">Hidden state over time</h2>
+          <canvas class="plot" id="chart" width="600" height="230"></canvas>
+          <div class="caption"><b style="color:var(--carrier)">GRU h</b><b style="color:var(--belt)" id="chartKey">LSTM h</b></div>
+        </div>
+      </aside>
+    </div>
+    <div class="panel experiments">
+      <div id="inputs"><h2 class="sec">Edit the input sequence</h2><div id="sequence"></div>
+        <p id="summary"></p>
+      </div>
+    </div>
+    <div class="note" id="about"></div>
+  </section>
+
+  <!-- ============ RIGOROUS ============ -->
+  <section class="view" id="viewRigorous" role="tabpanel" aria-labelledby="tabRigorous">
+    <div class="controls">
+      <button class="ctrl primary" id="rStep">Step ▸</button>
+      <button class="ctrl" id="rBack">◂ Back</button>
+      <button class="ctrl" id="rReset">⟲ Reset to seed</button>
+      <label>seq T <input type="range" id="rT" min="2" max="8" value="2" step="1"> <b id="rTval" class="num">2</b></label>
+      <label>convention
+        <select class="sel" id="rForm">
+          <option value="cho">Cho 2014: h=(1−z)·h̃ + z·h₍ₜ₋₁₎</option>
+          <option value="d2l">alt: h=z·h̃ + (1−z)·h₍ₜ₋₁₎</option>
+        </select>
+      </label>
+      <span class="phasebadge">phase: <b id="rPhase">initial</b></span>
+    </div>
+
+    <div class="grid2">
+      <div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Weights (concat form, K=d=1 seed) &amp; biases</h2>
+          <div id="weightEditor"></div>
+          <div style="margin-top:8px"><span class="pill" id="paramCount">params: —</span> <span class="pill" id="lstmCmp">vs LSTM: —</span></div>
+        </div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Input &amp; target sequence</h2>
+          <div id="seqEditor"></div>
+        </div>
+        <div class="panel">
+          <h2 class="sec">Per-step vectors</h2>
+          <div class="readout" id="rSteps"></div>
+        </div>
+      </div>
+      <div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Convex-combination arithmetic (selected step)</h2>
+          <div class="readout" id="comboBox"></div>
+        </div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Gate-activation timeline (r, z)</h2>
+          <canvas class="plot" id="rGateTL" width="600" height="300"></canvas>
+        </div>
+        <div class="panel">
+          <h2 class="sec">Gradients (BPTT) &amp; finite-difference check</h2>
+          <div class="readout" id="fdReadout"></div>
+        </div>
+      </div>
+    </div>
+    <div class="note" id="conv"></div>
+  </section>
+</main>
+
+<script>
+/* ================================================================
+   GRU MATH ENGINE (general hidden h, input d; concat form; pure)
+   exposed on window.__gru.   cat1=[h_{t-1},x_t]   cat2=[r⊙h_{t-1}, x_t]
+   z=σ(W_z·cat1+b_z)  r=σ(W_r·cat1+b_r)  h̃=tanh(W_h·cat2+b_h)
+   form 'cho' (default): h=(1−z)⊙h̃ + z⊙h_{t-1}
+   form 'd2l'          : h= z⊙h̃ + (1−z)⊙h_{t-1}
+   ================================================================ */
+const clone = o => JSON.parse(JSON.stringify(o));
+const zeros = n => Array(n).fill(0);
+const zerosM = (r,c) => Array.from({length:r},()=>zeros(c));
+const sig = x => 1/(1+Math.exp(-x));
+const matVec = (M,v) => M.map(row => row.reduce((s,m,j)=>s+m*v[j],0));
+const matTvec = (M,v) => { const c=M[0].length, out=zeros(c); for(let i=0;i<M.length;i++) for(let j=0;j<c;j++) out[j]+=M[i][j]*v[i]; return out; };
+const vadd = (a,b) => a.map((x,i)=>x+b[i]);
+function addOuterInto(M,a,b){ for(let i=0;i<a.length;i++) for(let j=0;j<b.length;j++) M[i][j]+=a[i]*b[j]; }
+
+function dims(m){ const h=m.Wz.length, d=m.Wz[0].length-h; return {h,d}; }
+function paramCount(m){ const {h,d}=dims(m); return 3*(h*(h+d)+h); }
+function lstmParamCount(m){ const {h,d}=dims(m); return 4*(h*(h+d)+h); }
+
+function combine(z,htil,hp,form){
+  return z.map((zz,k)=> form==='cho' ? (1-zz)*htil[k]+zz*hp[k] : zz*htil[k]+(1-zz)*hp[k]);
+}
+function forward(m){
+  const T=m.X.length, {h,d}=dims(m), form=m.form||'cho';
+  const hs=[zeros(h)]; const Z=[],Rr=[],HT=[],HR=[];
+  for(let t=0;t<T;t++){
+    const hp=hs[t], x=m.X[t], cat1=hp.concat(x);
+    const z=vadd(matVec(m.Wz,cat1),m.bz).map(sig);
+    const r=vadd(matVec(m.Wr,cat1),m.br).map(sig);
+    const hr=r.map((rr,k)=>rr*hp[k]);
+    const cat2=hr.concat(x);
+    const htil=vadd(matVec(m.Wh,cat2),m.bh).map(Math.tanh);
+    const hh=combine(z,htil,hp,form);
+    Z.push(z); Rr.push(r); HT.push(htil); HR.push(hr); hs.push(hh);
+  }
+  return {hs,Z,R:Rr,HT,HR,T,h,d,form};
+}
+function computeLoss(m,fwd,maskOverride){
+  const mask=maskOverride||m.mask; let L=0;
+  for(let t=0;t<fwd.T;t++) if(mask[t]){ const dd=fwd.hs[t+1].map((v,k)=>v-m.Y[t][k]); L+=0.5*dd.reduce((s,x)=>s+x*x,0); }
+  return L;
+}
+// BPTT through reset-gated candidate + convex combination.
+function backward(m,fwd,maskOverride){
+  const {hs,Z,R,HT,HR,T,h,d,form}=fwd; const mask=maskOverride||m.mask;
+  const g={dWz:zerosM(h,h+d),dWr:zerosM(h,h+d),dWh:zerosM(h,h+d),dbz:zeros(h),dbr:zeros(h),dbh:zeros(h)};
+  const sgn = form==='cho' ? -1 : 1;     // ∂h/∂z = sgn·(h̃ − h_prev)
+  let dhCarry=zeros(h);
+  for(let t=T;t>=1;t--){
+    const hp=hs[t-1], x=m.X[t-1], z=Z[t-1], r=R[t-1], htil=HT[t-1], hr=HR[t-1];
+    const cat1=hp.concat(x), cat2=hr.concat(x);
+    const a = form==='cho' ? z.map(v=>1-v) : z.slice();   // coef on h̃
+    const b = form==='cho' ? z.slice() : z.map(v=>1-v);   // coef on h_prev (direct)
+    const dh=dhCarry.slice();
+    if(mask[t-1]) for(let k=0;k<h;k++) dh[k]+=(hs[t][k]-m.Y[t-1][k]);
+    const dhtil=dh.map((gg,k)=>gg*a[k]);
+    const dz=dh.map((gg,k)=>gg*sgn*(htil[k]-hp[k]));
+    const dhpDirect=dh.map((gg,k)=>gg*b[k]);
+    // candidate path
+    const dahat=dhtil.map((gg,k)=>gg*(1-htil[k]*htil[k]));
+    addOuterInto(g.dWh,dahat,cat2); g.dbh=vadd(g.dbh,dahat);
+    const dcat2=matTvec(m.Wh,dahat); const dhr=dcat2.slice(0,h);
+    const drFromHr=dhr.map((gg,k)=>gg*hp[k]);
+    const dhpFromHr=dhr.map((gg,k)=>gg*r[k]);
+    // reset gate
+    const dar=drFromHr.map((gg,k)=>gg*r[k]*(1-r[k]));
+    addOuterInto(g.dWr,dar,cat1); g.dbr=vadd(g.dbr,dar);
+    const dhpFromR=matTvec(m.Wr,dar).slice(0,h);
+    // update gate
+    const daz=dz.map((gg,k)=>gg*z[k]*(1-z[k]));
+    addOuterInto(g.dWz,daz,cat1); g.dbz=vadd(g.dbz,daz);
+    const dhpFromZ=matTvec(m.Wz,daz).slice(0,h);
+    dhCarry=dhpDirect.map((v,k)=>v+dhpFromHr[k]+dhpFromR[k]+dhpFromZ[k]);
+  }
+  return g;
+}
+function lossOf(m){ return computeLoss(m,forward(m)); }
+function numericGrad(m,name,i,j,eps=1e-5){
+  const m1=clone(m),m2=clone(m); const isMat=Array.isArray(m[name][i]);
+  if(isMat){ m1[name][i][j]+=eps; m2[name][i][j]-=eps; } else { m1[name][i]+=eps; m2[name][i]-=eps; }
+  return (lossOf(m1)-lossOf(m2))/(2*eps);
+}
+window.__gru = { forward, computeLoss, backward, numericGrad, paramCount, lstmParamCount, dims, combine, lossOf, clone };
+
+/* ================================================================
+   SEED (single-unit oracle, h=d=1).  W_h = [recurrent 1, input 1].
+   Reproduces h̃_1=tanh(1), h_1=0.380797078, h̃_2, h_2=0.284463873.
+   ================================================================ */
+function seedModel(){
+  return {
+    Wz:[[0,0]], Wr:[[0,0]], Wh:[[1,1]],
+    bz:[0], br:[0], bh:[0],
+    X:[[1],[0]], Y:[[0],[0]], mask:[true,true], form:'cho',
+  };
+}
+
+/* ================ SIM / TRANSPORT ================ */
+const Sim = {
+  base: seedModel(), pos:0, cache:null, sel:1,
+  T(){ return this.base.X.length; },
+  maxPos(){ return this.T(); },
+  recompute(){ const fwd=forward(this.base);
+    this.cache={ fwd, loss:computeLoss(this.base,fwd), grads:backward(this.base,fwd) }; },
+  reset(full){ if(full) this.base=seedModel(); this.pos=0; this.recompute(); },
+  step(){ if(this.pos<this.maxPos()) this.pos++; },
+  back(){ if(this.pos>0) this.pos--; },
+  phaseLabel(){ return this.pos===0?'initial':`step t=${this.pos}`; },
+};
+Sim.recompute(); window.__sim=Sim;
+
+/* ================ RENDER ================ */
+const $ = id => document.getElementById(id);
+const fmt = (n,d=6) => (n===null||n===undefined||Number.isNaN(n))?'—'
+  : (!isFinite(n)?(n>0?'∞':'−∞'):(Math.abs(n)>=1e4?n.toExponential(2):n.toFixed(d)));
+function valColor(v,max){ const t=Math.max(-1,Math.min(1,v/(max||1)));
+  if(t>=0){ const r=Math.round(255+(124-255)*t),g=Math.round(255+(58-255)*t),b=Math.round(255+(237-255)*t); return `rgb(${r},${g},${b})`; }
+  const a=-t; const r=Math.round(255+(224-255)*a),g=Math.round(255+(138-255)*a),b=Math.round(255+(43-255)*a); return `rgb(${r},${g},${b})`; }
+function gateColor(v){ const t=Math.max(0,Math.min(1,v));
+  const r=Math.round(238+(43-238)*t),g=Math.round(238+(123-238)*t),b=Math.round(238+(214-238)*t); return `rgb(${r},${g},${b})`; }
+function txtOn(t){ return t>0.6?'#fff':'#1c2230'; }
+function renderMath(){ if(window.renderMathInElement && !window.__katexFailed){
+  try{ renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});}catch(e){} } }
+function selectTab(w){ const intu=w==='intuition';
+  $('tabIntuition').setAttribute('aria-selected',intu); $('tabRigorous').setAttribute('aria-selected',!intu);
+  $('viewIntuition').classList.toggle('active',intu); $('viewRigorous').classList.toggle('active',!intu);
+  if(intu) drawIntuition(); else {setPlaying(false);remaining=0;renderRigorous()} }
+$('tabIntuition').onclick=()=>selectTab('intuition');
+$('tabRigorous').onclick=()=>selectTab('rigorous');
+
+/* ---------------- INTUITION SVG ---------------- */
+const SVGNS='http://www.w3.org/2000/svg';
+function mk(t,a){ const e=document.createElementNS(SVGNS,t); for(const k in a) e.setAttribute(k,a[k]); return e; }
+
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const duration=()=>2*(1600-Number($('iSpeed').value));
+const color=k=>'var(--'+k+')';
+const paint=k=>getComputedStyle(document.documentElement).getPropertyValue('--'+k).trim();
+function lstmForward(m){
+  const T=m.X.length, {h,d}={h:1,d:1};
+  const hs=[zeros(h)], Cs=[ m.C0? m.C0.slice() : zeros(h) ];
+  const F=[],I=[],CT=[],O=[];
+  for(let t=0;t<T;t++){
+    const z = hs[t].concat(m.X[t]);                       // [h_{t-1}, x_t]
+    const f  = vadd(matVec(m.Wf,z), m.bf).map(sig);
+    const i  = vadd(matVec(m.Wi,z), m.bi).map(sig);
+    const ct = vadd(matVec(m.WC,z), m.bC).map(Math.tanh);
+    const o  = vadd(matVec(m.Wo,z), m.bo).map(sig);
+    const C  = f.map((ff,k)=> ff*Cs[t][k] + i[k]*ct[k]);
+    const hh = o.map((oo,k)=> oo*Math.tanh(C[k]));
+    F.push(f); I.push(i); CT.push(ct); O.push(o); Cs.push(C); hs.push(hh);
+  }
+  return {hs,Cs,F,I,CT,O,T,h,d};
+}
+
+// per-step MSE on h_t against targets; L = Σ_t mask_t · ½‖h_t − Y_t‖²
+function lstmSeed(){
+  return {
+    Wf:[[0,0]], Wi:[[0,0]], WC:[[0,1]], Wo:[[0,0]],
+    bf:[0], bi:[0], bC:[0], bo:[0],
+    X:[[1],[0]], Y:[[0],[0]], mask:[true,true], C0:[0],
+  };
+}
+function lstmChanging(){
+  const m=lstmSeed();
+  m.X=[[1],[-.6],[.3],[1.2],[-1],[.1]];
+  m.Y=m.X.map(()=>[0]);m.mask=m.X.map(()=>true);
+  m.Wf=[[.4,-2]];m.bf=[1];m.Wi=[[-.5,2.4]];m.Wo=[[.6,1.6]];m.WC=[[.3,1]];
+  return m;
+}
+
+let compare=false,reference=lstmSeed(),baseline=null,example='iSeed',other;
+function loadExample(id){
+  setPlaying(false);remaining=0;baseline=null;example=id;
+  const m=seedModel();
+  reference=lstmSeed();
+  if(id==='iChange'){
+    reference=lstmChanging();
+    m.X=reference.X.map(row=>row.slice());
+    m.Wz=[[.4,-2]];m.bz=[1];m.Wr=[[.6,1.6]];m.Wh=[[.3,1]];
+  }else if(id==='iMem'){
+    m.X=[[1],[0],[0],[0],[0],[0]];
+    m.Wz=[[0,-8]];m.bz=[4];m.Wh=[[0,1]];
+    reference.Wi=[[0,8]];reference.bi=[-4];reference.bf=[4];
+  }
+  m.Y=m.X.map(()=>[0]);m.mask=m.X.map(()=>true);
+  Sim.base=m;Sim.sel=1;Sim.reset(false);
+  markPreset(id);drawIntuition();
+}
+function markPreset(id){
+  for(const name of ['iSeed','iChange','iMem'])$(name).setAttribute('aria-pressed',name===id);
+}
+for(const id of ['iSeed','iChange','iMem'])$(id).onclick=()=>loadExample(id);
+function drawIntuition(){
+  const f=Sim.cache.fwd,p=Sim.pos,T=f.T,t=Math.max(1,p),k=t-1;
+  other=lstmForward({...reference,X:Sim.base.X});
+  $('iT').value=$('iTval').textContent=T;
+  $('seek').max=T;$('seek').value=p;
+  $('title').textContent=compare?(p?'GRU and LSTM at step '+t:'GRU and LSTM · Preview'):'How the hidden state changes';
+  const keep=f.form==='cho'?f.Z[k][0]:1-f.Z[k][0];
+  $('counter').textContent=p?'Step '+t+' of '+T:'Preview · Step 1';
+  $('action').textContent=keep>.7?'Keep the previous state':keep<.3?'Favor the candidate':'Blend two states';
+  $('explain').textContent='The reset gate filters the previous state before the candidate is formed. The update gate then mixes the old state with that candidate.';
+  $('detail').textContent='Previous × '+fmt(keep,3)+' = '+fmt(keep*f.hs[k][0],4)+'\nCandidate × '+fmt(1-keep,3)+' = '+fmt((1-keep)*f.HT[k][0],4)+'\nHidden state = '+fmt(f.hs[t][0],5);
+  $('old').textContent='Previous '+fmt(100*keep,1)+'%';
+  $('fresh').textContent='Candidate '+fmt(100*(1-keep),1)+'%';
+  $('mix').value=(1-keep)*100;
+  $('mix').style.setProperty('--weight',(1-keep)*100+'%');
+  $('mix').setAttribute('aria-valuetext',fmt((1-keep)*100,1)+' percent candidate');
+  $('mixMode').textContent=baseline?'Fixed mix · all steps':'Drag to set the mix for all steps';
+  $('restore').disabled=!baseline;
+  $('forgetValue').textContent='Forget '+fmt(other.F[k][0]*100,1)+'%';
+  $('inputValue').textContent='Input '+fmt(other.I[k][0]*100,1)+'%';
+  $('cellValue').textContent='Memory C = '+fmt(other.Cs[t][0],4);
+  $('lstmValue').textContent='Hidden h = '+fmt(other.hs[t][0],4);
+  $('summary').textContent=compare?'Both models start at zero. GRU carries h directly. LSTM also carries cell memory C. At step '+t+', GRU h = '+fmt(f.hs[t][0],4)+' and LSTM h = '+fmt(other.hs[t][0],4)+'.':'Change any input to recompute the entire sequence. Select a time step in the diagram to inspect its hidden state.';
+  $('about').textContent=(f.form==='cho'?'The update gate z sets the previous state’s share.':'In the alternate convention, z sets the candidate’s share.')+
+    (compare?' The LSTM uses the '+({'iChange':'changing gates','iSeed':'single input','iMem':'memory retention'})[example]+' example weights. These are illustrative models with one input and one hidden unit each.':' The horizontal path carries the previous state forward. The lower path builds the new candidate.');
+  drawCell($('netsvg'),f,false);
+  if(compare)drawCell($('lstmSvg'),other,true);else $('lstmSvg').replaceChildren();
+  updateInputs();drawChart();
+}
+function drawCell(svg,f,lstm){
+  const p=Sim.pos,T=f.T,t=Math.max(p,1),k=t-1;
+  svg.replaceChildren();
+  const add=(tag,attrs)=>svg.appendChild(mk(tag,attrs));
+  function label(x,y,text,c='ink',size=15){
+    const el=add('text',{x,y,fill:color(c),'text-anchor':'middle','font-size':size,'font-weight':600});
+    el.textContent=text;
+  }
+  function box(x,y,w,h,c,fill='panel'){
+    return add('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:10,fill:color(fill),stroke:color(c),'stroke-width':1.7});
+  }
+  const pulses=[];
+  function wire(d,c,delay,len,width=2.4){
+    const path=add('path',{d,stroke:color(c),fill:'none','stroke-linecap':'round','stroke-linejoin':'round','stroke-width':width,opacity:p?.91:.55});
+    if(!p||reduced.matches||!len)return;
+    pulses.push(()=>{
+      const dot=add('circle',{r:4.7,stroke:'white',fill:color(c),opacity:0,class:'pulse'});
+      dot.style.filter='drop-shadow(0 0 5px '+color(c)+')';
+      const distance=path.getTotalLength();
+      const frames=Array.from({length:25},(_,i)=>{
+        const pt=path.getPointAtLength(distance*i/24);
+        return {opacity:i===0||i===24?0:1,transform:'translate('+pt.x+'px,'+pt.y+'px)'};
+      });
+      dot.animate(frames,{delay:delay*duration(),duration:len*duration(),easing:'ease-in-out'});
+    });
+  }
+  function operation(x,y,symbol,c,start){
+    const el=add('circle',{cx:x,cy:y,r:16,fill:color('panel'),stroke:color(c),'stroke-width':2});
+    label(x,y+6,symbol,c,20);
+    if(p&&!reduced.matches)el.animate([{fill:color('panel')},{fill:color('surface'),'stroke-width':5},{fill:color('panel')}],{delay:start*duration(),duration:duration()*.17});
+  }
+  let gates;
+  if(lstm){
+    const F=f.F[k][0],I=f.I[k][0],G=f.CT[k][0],O=f.O[k][0];
+    const previous=f.Cs[k][0],memory=f.Cs[t][0],hidden=f.hs[t][0];
+    const kept=previous*F,written=I*G;
+  label(340,19,'CELL STATE  →','belt',13);
+  wire('M 105 58 H 165','belt',0,.29,4);
+  wire('M 165 58 H 350','belt',.29,.25,4);
+  wire('M 350 58 H 575','belt',.54,.3,4);
+  wire('M 165 174 V 58','forget',.06,.23);
+  wire('M 288 174 V 125 H 350','input',.16,.22);
+  wire('M 412 174 V 125 H 350','cand',.16,.22);
+  wire('M 350 125 V 58','cand',.38,.16);
+  wire('M 463 58 V 125 H 535','belt',.68,.16);
+  wire('M 535 174 V 125','output',.65,.19);
+  wire('M 535 125 H 580','output',.84,.16);
+  add('path',{d:'M 165 241 V 262 H 535 V 241 M 288 241 V 262 M 412 241 V 262 M 350 262 V 275',fill:'none',stroke:color('muted'),'stroke-width':1.6});
+  box(56,58,99,56,'belt','surface');label(56,51,'Previous','muted',13);label(56,73,fmt(previous,4),'belt');
+  box(623,58,99,56,'belt','surface');label(623,51,'Memory','muted',13);label(623,73,fmt(memory,4),'belt');
+  box(625,125,94,52,'output','surface');label(625,119,'Hidden','muted',13);label(625,139,fmt(hidden,4),'output');
+  box(463,99,53,26,'belt');label(463,104,'tanh','belt',13);
+  label(258,47,fmt(kept,4),'belt',14);label(387,99,fmt(written,4),'cand',13);
+  operation(165,58,'×','forget',.29);operation(350,125,'×','input',.38);
+  operation(350,58,'+','belt',.54);operation(535,125,'×','output',.84);
+  gates=[[165,'Forget','forget',F,f.F],[288,'Input','input',I,f.I],[412,'Candidate','cand',G,f.CT],[535,'Output','output',O,f.O]];
+  }else{
+    const r=f.R[k][0],z=f.Z[k][0],g=f.HT[k][0],keep=f.form==='cho'?z:1-z;
+    label(340,19,'HIDDEN STATE  →','carrier',13);
+    wire('M 105 58 H 195','carrier',0,.16);
+    wire('M 195 58 H 396','carrier',.16,.32);
+    wire('M 396 58 H 525','carrier',.48,.29);
+    wire('M 525 58 H 575','carrier',.77,.23);
+    wire('M 195 58 V 125','carrier',.16,.13);
+    wire('M 195 173 V 125','reset',.06,.23);
+    wire('M 195 125 H 269 V 207 H 294','reset',.29,.21);
+    wire('M 350 173 V 125 H 525','cand',.5,.18);
+    wire('M 525 173 V 125','update',.41,.27);
+    wire('M 525 125 V 58','cand',.68,.09);
+    wire('M 525 173 V 150 H 446 V 93 H 396 V 58','update',.14,.34);
+    add('path',{d:'M 195 241 V 262 H 525 V 241 M 350 241 V 275',fill:'none',stroke:color('muted'),'stroke-width':1.6});
+    box(56,58,99,56,'carrier','surface');label(56,51,'Previous','muted',13);label(56,73,fmt(f.hs[k][0],4),'carrier');
+    box(623,58,99,56,'carrier','surface');label(623,51,'New h','muted',13);label(623,73,fmt(f.hs[t][0],4),'carrier');
+    label(270,113,'r · h = '+fmt(f.HR[k][0],3),'reset',13);
+    label(329,46,fmt(keep*100,1)+'% old','carrier',13);
+    label(483,110,fmt((1-keep)*100,1)+'% new','cand',12);
+    label(97,130,'Reset first','muted',13);
+    operation(195,125,'×','reset',.29);operation(396,58,'×','update',.48);
+    operation(525,125,'×','update',.68);operation(525,58,'+','carrier',.77);
+    gates=[[195,'Reset r','reset',r,f.R],[350,'Candidate','cand',g,f.HT],[525,'Update z','update',z,f.Z]];
+  }
+  for(const [x,name,c,v,series] of gates){
+    box(x,207,112,68,c,'surface');label(x,192,name,c);label(x,214,fmt(v,4));
+    add('rect',{x:x-44,y:223,width:88,height:7,rx:3,fill:color('line')});
+    const signed=c==='cand', scale=signed?44:88;
+    const start=x-(signed?0:44);
+    const bar=add('rect',{x:start,y:223,width:scale,height:7,rx:3,fill:color(c)});
+    bar.style.transformOrigin=start+'px 0px';
+    bar.style.transform='scaleX('+v+')';
+    if(p&&!reduced.matches){
+      const before=k?series[k-1][0]:0;
+      bar.animate([{transform:'scaleX('+before+')'},{transform:'scaleX('+v+')'}],{duration:duration()*.25,easing:'ease-out'});
+    }
+  }
+  box(350,289,304,30,'line','surface');
+  label(350,294,'Input '+fmt(Sim.base.X[k][0],2)+'   ·   Previous h '+fmt(f.hs[k][0],4),'muted',14);
+  const stride=656/T;
+  for(let i=1;i<=T;i++){
+    const x=12+(i-.5)*stride,selected=i===p;
+    const btn=box(x,351,Math.min(156,stride-7),53,selected?(lstm?'belt':'carrier'):'line',selected?'surface':'panel');
+    btn.dataset.t=i;btn.setAttribute('role','button');btn.setAttribute('tabindex','0');
+    btn.setAttribute('aria-label','Go to step '+i);
+    btn.onclick=()=>jump(i);
+    btn.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();jump(i);svg.querySelector('[data-t="'+i+'"]').focus()}};
+    label(x,345,'t = '+i,selected?(lstm?'belt':'carrier'):'muted',13);
+    label(x,366,i<=p?fmt(f.hs[i][0],4):'—',i<=p?(lstm?'belt':'carrier'):'muted',14);
+  }
+  pulses.forEach(fn=>fn());
+}
+function updateInputs(){
+  const parent=$('sequence');
+  if(parent.childElementCount!==Sim.T()){
+    parent.replaceChildren();
+    Sim.base.X.forEach((_,i)=>{
+      const label=document.createElement('label'),field=document.createElement('input');
+      label.textContent='Input '+(i+1);field.type='number';field.step='0.1';field.className='numf';
+      field.onchange=()=>{
+        if(Number.isFinite(field.valueAsNumber)){
+          Sim.base.X[i][0]=field.valueAsNumber;Sim.recompute();markPreset(null);jump(i+1);
+        }else field.value=Sim.base.X[i][0];
+      };
+      label.append(field);parent.append(label);
+    });
+  }
+  Array.from(parent.children).forEach((label,i)=>{
+    label.classList.toggle('active',i===Math.max(0,Sim.pos-1));
+    if(document.activeElement!==label.lastChild)label.lastChild.value=Sim.base.X[i][0];
+  });
+}
+function drawChart(){
+  const ctx=$('chart').getContext('2d');
+  ctx.clearRect(0,0,600,230);
+  const series=[[Sim.cache.fwd.hs,'carrier']];
+  if(compare)series.push([other.hs,'belt']);
+  const values=series.flatMap(([hs])=>hs.flat());
+  const max=Math.max(.05,...values),min=Math.min(0,...values);
+  const x=i=>80+490*i/Sim.T(),y=v=>184-(v-min)*155/(max-min);
+  ctx.font='21px system-ui';ctx.fillStyle=paint('muted');ctx.textAlign='right';
+  for(const v of new Set([min,0,max])){
+    ctx.strokeStyle=paint('line');ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(80,y(v));ctx.lineTo(570,y(v));ctx.stroke();
+    if(v===0||Math.abs(y(v)-y(0))>20)ctx.fillText(fmt(v,2),72,y(v)+7);
+  }
+  ctx.textAlign='center';
+  for(let i=0;i<=Sim.T();i++)ctx.fillText('t'+i,x(i),218);
+  for(const [hs,c] of series){
+    ctx.strokeStyle=ctx.fillStyle=paint(c);ctx.lineWidth=5;ctx.beginPath();
+    for(let i=0;i<=Sim.pos;i++)ctx.lineTo(x(i),y(hs[i][0]));
+    ctx.stroke();
+    for(let i=0;i<=Sim.pos;i++){ctx.beginPath();ctx.arc(x(i),y(hs[i][0]),i===Sim.pos?9:5,0,7);ctx.fill()}
+  }
+}
+$('mix').oninput=()=>{
+  const m=Sim.base,share=Number($('mix').value)/100;
+  if(!baseline)baseline={Wz:m.Wz,bz:m.bz};
+  const z=m.form==='cho'?1-share:share;
+  m.Wz=[[0,0]];m.bz=[Math.log(z/(1-z))];baseline.fixed=m.bz[0];Sim.recompute();jump(Sim.pos);
+};
+$('restore').onclick=()=>{
+  Sim.base.Wz=baseline.Wz;Sim.base.bz=baseline.bz;baseline=null;Sim.recompute();jump(Sim.pos);
+};
+$('iVsLstm').onclick=()=>{
+  compare=!compare;
+  $('workspace').classList.toggle('dual',compare);
+  $('vsLstmBox').style.display=compare?'block':'none';
+  $('iVsLstm').setAttribute('aria-pressed',compare);
+  $('iVsLstm').textContent=compare?'GRU only':'Compare with LSTM';
+  $('chartKey').hidden=!compare;
+  (compare?document.querySelector('.experiments'):$('guide')).append($('plot'));
+  jump(Sim.pos);
+};
+$('chartKey').hidden=true;
+function theme(dark){
+  document.documentElement.classList.toggle('dark',dark);
+  $('theme').textContent=dark?'☀ Light':'☾ Dark';
+  const preference=dark?'dark':'light';
+  try{localStorage.setItem('lab-theme',preference);localStorage.setItem('gru-theme',preference)}catch{}
+  if(location.protocol==='file:')document.querySelector('.labHome').href='index.html?theme='+preference;
+  if(other)drawChart();drawGateTimeline();
+}
+let initial=new URLSearchParams(location.search).get('theme');
+if(initial!=='dark'&&initial!=='light'){
+  try{initial=localStorage.getItem('lab-theme')||localStorage.getItem('gru-theme')}catch{}
+  initial=initial||'dark';
+}
+theme(initial==='dark');
+$('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
+let playTimer=null,remaining=0,deadline=0;
+function setPlaying(on){
+  const animations=$('workspace').getAnimations({subtree:true});
+  if(playTimer){remaining=Math.max(0,deadline-performance.now());clearTimeout(playTimer);playTimer=null}
+  $('iPlay').textContent=on?'⏸ Pause':'▶ Play';
+  if(!on){animations.forEach(a=>a.pause());return}
+  function schedule(ms){deadline=performance.now()+ms;playTimer=setTimeout(tick,ms)}
+  function tick(){
+    if(Sim.pos===Sim.T()){playTimer=null;remaining=0;setPlaying(false);return}
+    Sim.step();drawIntuition();lastDuration=duration();schedule(lastDuration);
+  }
+  if(remaining){animations.forEach(a=>a.play());schedule(remaining);remaining=0}
+  else{if(Sim.pos===Sim.T())Sim.pos=0;tick()}
+}
+function jump(t){setPlaying(false);remaining=0;Sim.pos=Math.min(Sim.T(),Math.max(0,t));drawIntuition()}
+$('seek').oninput=()=>jump(+$('seek').value);
+$('iPlay').onclick=()=>setPlaying(!playTimer);
+$('iStep').onclick=()=>jump(Sim.pos+1);
+$('iBack').onclick=()=>jump(Sim.pos-1);
+$('iReset').onclick=()=>jump(0);
+$('iT').oninput=()=>{markPreset(null);setSeqLen(+$('iT').value);jump(0)};
+$('iSpeed').oninput=()=>{
+  if(!playTimer)return;
+  const fraction=(deadline-performance.now())/lastDuration;
+  setPlaying(false);
+  remaining=Math.max(1,duration()*fraction);
+  for(const a of $('workspace').getAnimations({subtree:true}))a.playbackRate*=lastDuration/duration();
+  lastDuration=duration();setPlaying(true);
+};
+let lastDuration=duration();
+function setSeqLen(T){ const b=Sim.base,{d}=dims(b),L=b.Wz.length;
+  while(b.X.length<T){ b.X.push(zeros(d)); b.Y.push(zeros(L)); b.mask.push(true); }
+  while(b.X.length>T){ b.X.pop(); b.Y.pop(); b.mask.pop(); }
+  Sim.pos=0; Sim.recompute(); }
+
+/* ---------------- RIGOROUS ---------------- */
+function renderRigorous(){
+  $('rTval').textContent=Sim.T(); $('rT').value=Sim.T(); $('rForm').value=Sim.base.form;
+  const {h,d}=dims(Sim.base);
+  $('paramCount').textContent=`GRU params 3·(h(h+d)+h) = ${paramCount(Sim.base)}`;
+  $('lstmCmp').textContent=`LSTM 4·(…) = ${lstmParamCount(Sim.base)} → GRU is ¾`;
+  renderWeightEditor(); renderSeqEditor(); renderSteps(); renderCombo(); renderFD(); drawGateTimeline();
+  $('rPhase').textContent=Sim.phaseLabel(); renderConventions(); renderMath();
+}
+function wField(get,set,title){ const inp=document.createElement('input'); inp.className='numf'; inp.value=get(); inp.title=title||'';
+  inp.onchange=()=>{ const v=parseFloat(inp.value); if(!Number.isNaN(v)){ set(v); editChanged(); } }; return inp; }
+function renderWeightEditor(){
+  const box=$('weightEditor'); box.innerHTML=''; const b=Sim.base;
+  const gates=[['W_z / b_z','Wz','bz','var(--update)'],['W_r / b_r','Wr','br','var(--reset)'],['W_h / b_h','Wh','bh','var(--cand)']];
+  gates.forEach(([label,W,bb,col])=>{
+    const row=document.createElement('div'); row.className='wrow';
+    const nm=document.createElement('span'); nm.className='nm'; nm.innerHTML=`<b style="color:${col}">${label}</b>`; row.appendChild(nm);
+    const l1=document.createElement('span'); l1.className='sub'; l1.textContent='·h'; row.appendChild(l1);
+    row.appendChild(wField(()=>b[W][0][0],v=>b[W][0][0]=v,'recurrent weight'));
+    const l2=document.createElement('span'); l2.className='sub'; l2.textContent='·x'; row.appendChild(l2);
+    row.appendChild(wField(()=>b[W][0][1],v=>b[W][0][1]=v,'input weight'));
+    const l3=document.createElement('span'); l3.className='sub'; l3.textContent='b'; row.appendChild(l3);
+    row.appendChild(wField(()=>b[bb][0],v=>b[bb][0]=v,'bias'));
+    box.appendChild(row);
+  });
+}
+function renderSeqEditor(){
+  const box=$('seqEditor'); box.innerHTML='';
+  const t=document.createElement('table'); t.className='seq';
+  let rh='<tr><td class="lab">t</td>',rx='<tr><td class="lab">input x</td>',ry='<tr><td class="lab">target h</td>';
+  for(let i=0;i<Sim.T();i++){ rh+=`<td style="text-align:center;color:var(--muted);font-size:11px">${i+1}</td>`;
+    rx+=`<td><input class="numf" style="width:50px" data-k="x" data-i="${i}" value="${Sim.base.X[i][0]}"></td>`;
+    ry+=`<td><input class="numf" style="width:50px" data-k="y" data-i="${i}" value="${Sim.base.Y[i][0]}"></td>`; }
+  t.innerHTML=rh+'</tr>'+rx+'</tr>'+ry+'</tr>'; box.appendChild(t);
+  box.querySelectorAll('input[data-k]').forEach(inp=> inp.onchange=()=>{ const v=parseFloat(inp.value); if(Number.isNaN(v))return;
+    (inp.dataset.k==='x'?Sim.base.X:Sim.base.Y)[+inp.dataset.i][0]=v; editChanged(); });
+}
+function renderSteps(){
+  const f=Sim.cache.fwd, ro=$('rSteps'); ro.innerHTML='';
+  const head=document.createElement('div'); head.style.cssText='font-size:11px;color:var(--muted);display:flex;justify-content:space-between';
+  head.innerHTML='<span>t (click)</span><span>r &nbsp; z &nbsp; h̃ &nbsp; h</span>'; ro.appendChild(head);
+  for(let t=1;t<=Sim.T();t++){ const r=document.createElement('div'); r.className='row'; r.style.cursor='pointer';
+    if(t===Sim.sel) r.style.fontWeight='700';
+    const vals=[f.R[t-1][0],f.Z[t-1][0],f.HT[t-1][0],f.hs[t][0]];
+    r.innerHTML=`<span>${t}</span><span class="num">${vals.map(v=>fmt(v,4)).join(' · ')}</span>`;
+    r.onclick=()=>{ Sim.sel=t; renderRigorous(); }; ro.appendChild(r); }
+  const r=document.createElement('div'); r.className='row'; r.style.fontWeight='700';
+  r.innerHTML=`<span>total loss L</span><span class="num">${fmt(Sim.cache.loss)}</span>`; ro.appendChild(r);
+}
+function renderCombo(){
+  const f=Sim.cache.fwd, t=Math.min(Sim.sel,Sim.T()); const ro=$('comboBox'); ro.innerHTML='';
+  const z=f.Z[t-1][0], htil=f.HT[t-1][0], hp=f.hs[t-1][0], hv=f.hs[t][0], form=f.form;
+  const add=(k,v)=>{ const r=document.createElement('div'); r.className='row'; r.innerHTML=`<span>${k}</span><span class="num">${v}</span>`; ro.appendChild(r); };
+  add(`step`, `t = ${t}`); add('update gate z', fmt(z)); add('candidate h̃', fmt(htil)); add('previous h₍ₜ₋₁₎', fmt(hp));
+  const expr = form==='cho'
+    ? `(1−z)·h̃ + z·h₍ₜ₋₁₎ = ${fmt(1-z,4)}·${fmt(htil,4)} + ${fmt(z,4)}·${fmt(hp,4)}`
+    : `z·h̃ + (1−z)·h₍ₜ₋₁₎ = ${fmt(z,4)}·${fmt(htil,4)} + ${fmt(1-z,4)}·${fmt(hp,4)}`;
+  const r=document.createElement('div'); r.className='row'; r.style.fontWeight='700';
+  r.innerHTML=`<span>h₍ₜ₎ = ${expr}</span><span class="num">= ${fmt(hv)}</span>`; ro.appendChild(r);
+}
+function drawGateTimeline(){
+  const cv=$('rGateTL'),ctx=cv.getContext('2d'),f=Sim.cache.fwd;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  const x=t=>62+505*t/(f.T-1),y=v=>254-193*v;
+  ctx.font='21px system-ui';ctx.textAlign='center';
+  ctx.fillStyle=paint('muted');ctx.strokeStyle=paint('line');ctx.lineWidth=2;
+  for(const v of [0,.5,1]){
+    ctx.fillText(v,28,y(v)+6);
+    ctx.beginPath();ctx.moveTo(62,y(v));ctx.lineTo(567,y(v));ctx.stroke();
+  }
+  for(let t=0;t<f.T;t++)ctx.fillText('t'+(t+1),x(t),289);
+  [['reset',f.R],['update',f.Z]].forEach(([name,values],i)=>{
+    ctx.fillStyle=ctx.strokeStyle=paint(name);
+    ctx.fillText(name,120+i*174,32);
+    ctx.lineWidth=4;ctx.setLineDash([[],[14,9],[3,8]][i]);ctx.beginPath();
+    values.forEach(([v],t)=>ctx.lineTo(x(t),y(v)));ctx.stroke();ctx.setLineDash([]);
+    values.forEach(([v],t)=>{ctx.beginPath();ctx.arc(x(t),y(v),9-2*i,0,7);ctx.fill()});
+  });
+}
+function renderFD(){
+  const m=Sim.base, g=Sim.cache.grads, ro=$('fdReadout'); ro.innerHTML='';
+  const items=[
+    ['∂L/∂W_z·x', g.dWz[0][1], numericGrad(m,'Wz',0,1)],
+    ['∂L/∂W_r·x', g.dWr[0][1], numericGrad(m,'Wr',0,1)],
+    ['∂L/∂W_h·h', g.dWh[0][0], numericGrad(m,'Wh',0,0)],
+    ['∂L/∂W_h·x', g.dWh[0][1], numericGrad(m,'Wh',0,1)],
+    ['∂L/∂b_z',   g.dbz[0],    numericGrad(m,'bz',0,0)],
+  ];
+  items.forEach(([k,a,n])=>{ const ok=Math.abs(a-n)<1e-4; const r=document.createElement('div'); r.className='row';
+    r.innerHTML=`<span>${k}</span><span class="num">${fmt(a,5)} vs ${fmt(n,5)} <span style="color:${ok?'var(--good)':'var(--grad)'}">${ok?'✓':'✗'}</span></span>`;
+    ro.appendChild(r); });
+}
+function renderConventions(){
+  $('conv').innerHTML=`<b>Conventions used:</b> Cho et al. 2014, <b>concatenated form</b>
+   $z=\\sigma(W_z[h_{t-1},x]+b_z)$, $r=\\sigma(W_r[h_{t-1},x]+b_r)$,
+   $\\tilde h=\\tanh(W_h[r\\odot h_{t-1},x]+b_h)$. <b>Active update rule:</b>
+   ${Sim.base.form==='cho'
+     ? '$h_t=(1-z)\\odot\\tilde h + z\\odot h_{t-1}$ — here $z$ <i>keeps</i> the old state.'
+     : '$h_t=z\\odot\\tilde h + (1-z)\\odot h_{t-1}$ — here $z$ weights the <i>new</i> candidate.'}
+   The two conventions differ only when $z\\neq0.5$. $h_0=0$; param count $3(h(h+d)+h)$ ($=\\tfrac34$ of LSTM).
+   <b>Seed</b>: $W_z=W_r=0$, $b=0$ (so $z=r=0.5$), $W_h=[\\,1\\ (\\text{recurrent}),\\,1\\ (\\text{input})\\,]$, $x=[1,0]$
+   ⇒ $h_1=0.380797$, $h_2=0.284464$.
+   ${(window.__katexFailed||window.__katexCSSFailed)?'<br><i>(KaTeX unavailable — showing plain math.)</i>':''}`;
+}
+function editChanged(){if(baseline&&(Sim.base.Wz[0].some(Boolean)||Sim.base.bz[0]!==baseline.fixed))baseline=null;markPreset(null); Sim.pos=0; Sim.recompute(); renderRigorous(); }
+$('rStep').onclick=()=>{ Sim.step(); $('rPhase').textContent=Sim.phaseLabel(); };
+$('rBack').onclick=()=>{ Sim.back(); $('rPhase').textContent=Sim.phaseLabel(); };
+$('rReset').onclick=()=>{baseline=null;reference=lstmSeed();example='iSeed';markPreset('iSeed'); Sim.reset(true); Sim.sel=1; renderRigorous(); };
+$('rT').oninput=()=>{markPreset(null); setSeqLen(+$('rT').value); if(Sim.sel>Sim.T()) Sim.sel=Sim.T(); renderRigorous(); };
+$('rForm').onchange=()=>{ Sim.base.form=$('rForm').value; editChanged(); };
+
+/* ---------------- init ---------------- */
+window.addEventListener('load',renderMath);
+selectTab('intuition');
+</script>
+</body>
+</html>

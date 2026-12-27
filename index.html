@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Learning Lab · Interactive neural networks</title>
+<meta name="description" content="Explore eight neural network architectures with interactive animations, editable examples and step-by-step math.">
+<style>
+:root{color-scheme:light;--paper:#f5f7fb;--panel:#fff;--ink:#101e38;--muted:#51617a;--line:#d8e1ee;--blue:#205ee9;--green:#008675;--orange:#d96c0b;--purple:#7744d6;--red:#d63b61;--dots:#d5e1f3;--plot:#f8faff;--shadow:#19335c0a}
+:root.dark{color-scheme:dark;--paper:#070f20;--panel:#101e34;--ink:#f0f6ff;--muted:#b0c1da;--line:#2a3e5d;--blue:#66baff;--green:#49e4be;--orange:#ffb259;--purple:#c59aff;--red:#ff82a4;--dots:#293c58;--plot:#0d192e;--shadow:#0002}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--panel);border-bottom:1px solid var(--line)}
+.wrap{width:min(1180px,92%);margin:auto}
+nav,.brand,.intro,.tools,button,.title,footer,.guideTitle{display:flex;align-items:center;gap:10px}
+nav{height:72px;gap:16px}
+.brand{font-size:20px;font-weight:720;letter-spacing:-.7px;margin-right:auto}
+button{font:600 14px system-ui;cursor:pointer;color:inherit;background:none;border:0;padding:10px 13px;border-radius:10px;justify-content:center}
+button:hover{color:var(--blue);background:var(--plot)}
+#theme,#motion{border:1px solid var(--line);background:var(--panel)}
+button svg{width:18px;height:18px}
+.intro{margin:38px 0 28px;justify-content:space-between;align-items:flex-end}
+h1,h2,p{margin:0}
+h1{font-size:clamp(36px,4vw,54px);line-height:1.12;letter-spacing:-.052em;font-weight:740}
+h1 span{color:var(--blue)}
+.intro p{font-size:17px;color:var(--muted);margin-top:12px}
+#motion{margin-bottom:2px;font-size:13px;white-space:nowrap;color:var(--muted)}
+#motion:hover,#theme:hover{color:var(--blue);border-color:var(--blue)}
+#models{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+a{color:inherit;text-decoration:none}
+.card{display:block;position:relative;border-radius:18px;overflow:hidden;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 22px var(--shadow);transition:transform .2s,box-shadow .2s,border-color .2s}
+.card:hover,.card:focus-visible{transform:translateY(-4px);border-color:var(--blue);box-shadow:0 12px 25px var(--shadow)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.figure{background-color:var(--plot);background-image:radial-gradient(var(--dots) .8px,transparent .95px);background-size:15px 15px;background-position:center;border-bottom:1px solid var(--line);display:grid;place-items:center;height:clamp(145px,13vw,174px)}
+.figure svg{width:94%;height:100%;max-height:165px;overflow:visible}
+.number{position:absolute;top:11px;left:14px;font:600 12px Consolas,monospace;color:var(--muted);letter-spacing:.06em}
+.copy{padding:15px 18px 18px}
+.title{justify-content:space-between;font-size:21px;letter-spacing:-.75px;line-height:1.25}
+.title svg{width:20px;height:20px;color:var(--blue);flex:none}
+.copy p{font-size:14px;line-height:1.48;color:var(--muted);margin-top:7px}
+footer{color:var(--muted);font-size:13px;margin:26px 0;padding:18px 0;border-top:1px solid var(--line);justify-content:space-between;flex-wrap:wrap}
+footer button{color:var(--blue);padding:5px 0}
+dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);padding:24px;border-radius:18px;width:min(520px,94vw);max-height:88dvh}
+dialog::backdrop{background:#06112999;backdrop-filter:blur(4px)}
+.guideTitle{justify-content:space-between}
+dialog p{font-size:14px;margin:8px 0 16px;color:var(--muted)}
+dialog a{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:10px 0;font-weight:620}
+dialog a:hover{color:var(--blue)}
+dialog a span{font:600 13px Consolas,monospace;color:var(--blue)}
+dialog a small{margin-left:auto;color:var(--muted);font-weight:400}
+@media(max-width:1070px){#models{gap:12px}.title{font-size:18px}.copy{padding:13px}.copy p{font-size:13px}}
+@media(max-width:950px){#models{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.figure{height:170px}.title{font-size:21px}.intro{flex-wrap:wrap;gap:16px}.copy p{font-size:15px}.copy{padding:18px}}
+@media(max-width:620px){nav{gap:4px;height:64px}.brand{font-size:17px;gap:6px}.brand svg{width:24px}.intro{margin:24px 0 18px}.intro p{font-size:15px}.intro h1{font-size:37px}#models{grid-template-columns:1fr}.figure{height:176px}#guide span{display:none}button{padding:9px}#theme{font-size:13px}.copy{padding:15px 17px}.title{font-size:22px}dialog a small{display:none}}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+</style>
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main navigation">
+<div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24L16 6L27 24Z" stroke="currentColor" stroke-width="2" fill="none"/><g fill="var(--blue)"><circle cx="5" cy="24" r="4"/><circle cx="16" cy="6" r="4"/><circle cx="27" cy="24" r="4"/></g></svg>Deep Learning Lab</div>
+<button id="guide" aria-label="Learning path" aria-haspopup="dialog"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M12 6Q6 3 2 5V20Q6 18 12 21Q18 18 22 20V5Q18 3 12 6V21"/></svg><span>Learning path</span></button>
+<button id="theme"></button>
+</nav></header>
+<main class="wrap">
+<div class="intro"><div><h1>Explore <span>neural networks</span></h1>
+<p>Choose a model to follow the signals, change the inputs and see the math.</p></div>
+<button id="motion"></button></div>
+<div id="models"></div>
+<footer>Eight interactive lessons · Start anywhere<button id="top">Back to top ↑</button></footer>
+</main>
+<dialog id="path" aria-labelledby="pathTitle"><div class="guideTitle"><h2 id="pathTitle">Learning path</h2><button aria-label="Close" id="closePath">✕</button></div>
+<p>Start with a single neuron, then follow how networks handle images, sequences and attention. Each lesson opens with an interactive example.</p>
+<div id="steps"></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const lessons=[
+ ['ANN','ann-visualizer.html','Follow a prediction forward and its error backward.','Neurons and weights'],
+ ['CNN','CNN/Convolution_playground.html','Slide a filter over pixels to detect edges and shapes.','Image features'],
+ ['RNN','rnn-bptt-visualizer.html','See how earlier inputs influence the next prediction.','Sequence memory'],
+ ['LSTM','lstm-visualizer.html','Control what a memory cell keeps, writes and reveals.','Long-term memory'],
+ ['GRU','gru-visualizer.html','Blend old and new information with two gates.','Gated updates'],
+ ['Deep RNN','deep-rnn-visualizer.html','Trace signals up the stack and across time.','Stacked layers'],
+ ['Bidirectional RNN','birnn-visualizer.html','Read a sentence both ways to see how context changes.','Past and future context'],
+ ['Transformer','transformer-visualizer.html','Follow attention between tokens and generate the next one.','Attention and decoding']
+];
+const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
+function save(key,value){try{localStorage.setItem(key,value)}catch{}}
+const icon=path=>'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true">'+path+'</svg>';
+const arrow=icon('<path d="M5 19 19 5M6 5h13v13"/>');
+const svgNS='http://www.w3.org/2000/svg';
+function add(g,tag,attrs,label){
+  const el=document.createElementNS(svgNS,tag);
+  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+  if(label!==undefined)el.textContent=label;
+  g.append(el);return el;
+}
+const color=name=>'var(--'+name+')';
+const tasks=[];
+function preview(g,index){
+  const edges=add(g,'g',{}),dots=add(g,'g',{}),nodes=add(g,'g',{});
+  const circle=(parent,x,y,r,c)=>add(parent,'circle',{cx:x,cy:y,r,fill:color(c),stroke:color('panel'),'stroke-width':1.2});
+  function box(x,y,w,h,c,txt='',r=7){
+    const rect=add(nodes,'rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:r,stroke:color(c),'stroke-width':1.6,fill:'color-mix(in srgb,'+color(c)+' 12%,var(--panel))'});
+    if(txt)add(nodes,'text',{x,y:y+4,'text-anchor':'middle',fill:color(c),'font-weight':650,'font-size':12},txt);
+    return rect;
+  }
+  function path(d,c,start,length=0.26,arrow=false,width=1.7){
+    const line=add(edges,'path',{d,fill:'none',stroke:color(c),'stroke-width':width,'stroke-linecap':'round',opacity:start===null?.4:.74});
+    if(arrow)line.setAttribute('marker-end','url(#tip'+index+c+')');
+    if(start===null)return;
+    const dot=circle(dots,0,0,3.8,c),total=line.getTotalLength();
+    dot.style.filter='drop-shadow(0 0 2px '+color(c)+')';
+    tasks.push(time=>{
+      const f=(time+1-start)%1/length;
+      dot.setAttribute('visibility',f<1?'visible':'hidden');
+      if(f<1){const p=line.getPointAtLength(f*total);dot.setAttribute('cx',p.x);dot.setAttribute('cy',p.y)}
+    });
+  }
+  const line=(a,b,c,d,...args)=>path('M'+a+' '+b+'L'+c+' '+d,...args);
+  const defs=add(g,'defs',{});
+  for(const c of ['green','blue','orange','purple']){
+    const m=add(defs,'marker',{id:'tip'+index+c,markerWidth:7,markerHeight:8,refX:6,refY:4,orient:'auto',markerUnits:'userSpaceOnUse'});
+    add(m,'path',{d:'M0 0L7 4L0 8Z',fill:color(c)});
+  }
+  if(index===0){
+    const cols=[[40,74,108],[23,57,91,125],[54,94]];
+    cols.forEach((ys,i)=>ys.forEach((y,j)=>{
+      const x=37+93*i;
+      circle(nodes,x,y,10,['green','blue','purple'][i]);
+      if(i<2)cols[i+1].forEach((z,k)=>{
+        const sign=(j+k*2)%4===1?'orange':'blue';
+        line(x,y,x+93,z,sign,(k+j)%2?null:.39*i+.05*j,.37,false,1.45);
+      });
+    }));
+    path('M223 111 Q130 161 37 123','red',.77,.22,true);
+  }else if(index===1){
+    const pixels=['0011100','0110110','0110110','0011100','0110110','0110110','0011100'];
+    for(let i=0;i<49;i++)box(28+i%7*15,29+Math.floor(i/7)*15,13,13,'line','',2).setAttribute('fill',color(pixels[Math.floor(i/7)][i%7]==='1'?'blue':'panel'));
+    const output=[];
+    for(let i=0;i<25;i++){
+      let sum=0;
+      for(let y=0;y<3;y++)for(let x=0;x<3;x++)sum+=Number(pixels[Math.floor(i/5)+y][i%5+x])*(x===1&&y===1?8:-1);
+      output.push([box(177+i%5*14,46+Math.floor(i/5)*14,12,12,'line','',2),sum]);
+    }
+    const scan=box(0,0,45,45,'orange','',4),cursor=box(0,0,14,14,'orange','',2);
+    scan.setAttribute('stroke-width',2.5);
+    for(const outline of [scan,cursor])outline.setAttribute('fill-opacity',.13);
+    line(131,74,163,74,'orange',0,1,true,2.5);
+    let last=-1;
+    tasks.push(t=>{
+      const i=Math.floor(t*25);if(i===last)return;last=i;
+      scan.setAttribute('transform','translate('+(43+i%5*15)+' '+(44+Math.floor(i/5)*15)+')');
+      cursor.setAttribute('transform','translate('+(177+i%5*14)+' '+(46+Math.floor(i/5)*14)+')');
+      output.forEach(([el,v],j)=>el.setAttribute('fill',color(i>=j&&v>0?'green':'panel')));
+    });
+  }else if(index===2||index===5||index===6){
+    for(let i=0;i<3;i++){
+      const x=44+i*86;
+      if(index===2){
+        circle(nodes,x,124,8,'blue');circle(nodes,x,24,8,'green');
+        box(x,74,45,32,'purple','h'+(i+1));
+        line(x,115,x,91,'blue',i*.3,.13,true);
+        line(x,57,x,33,'green',i*.3+.16,.14,true);
+        if(i<2)line(x+23,74,x+62,74,'purple',i*.3+.16,.24,true);
+      }else if(index===5){
+        for(let l=0;l<3;l++){
+          const y=118-l*44,clr=['green','purple','red'][l];
+          box(x,y,44,24,clr,'h'+(i+1));
+          if(l<2)line(x,y-13,x,y-31,'blue',i*.3+l*.09,.11,true);
+          if(i<2)line(x+23,y,x+62,y,'orange',i*.3+l*.09+.09,.21,true);
+        }
+      }else{
+        box(x,29,45,24,'blue','→ h');box(x,119,45,24,'green','← h');
+        box(x,74,52,24,'purple','[h, h]');
+        if(i<2){
+          line(x+23,29,x+62,29,'blue',i*.29,.29,true);
+          line(x+63,119,x+24,119,'green',(1-i)*.29,.29,true);
+        }
+        line(x,42,x,61,'blue',.6,.32,true);line(x,106,x,87,'green',.6,.32,true);
+      }
+    }
+  }else if(index===3||index===4){
+    const lstm=index===3,c=lstm?'green':'purple',gates=lstm?['f','i','C̃','o']:['r','h̃','z'];
+    const xs=lstm?[54,105,156,207]:[54,130,207];
+    line(13,37,247,37,c,0,.93,true,3);
+    for(const [i,x] of xs.entries()){
+      const clr=['orange','blue','purple','green'][i];
+      box(x,102,38,36,clr,gates[i]);
+      const bar=add(nodes,'rect',{x:x-14,y:113,width:26,height:3,rx:1.5,fill:color(clr)});
+      tasks.push(t=>bar.setAttribute('width',15+12*Math.sin(t*Math.PI*2+i*2)));
+    }
+    function op(x,y,s,clr){box(x,y,21,21,clr,s,11)}
+    if(lstm){
+      line(54,84,54,49,'orange',.05,.17,true);op(54,37,'×','orange');
+      path('M105 84V66H156V48','blue',.17,.34,true);
+      line(156,84,156,66,'purple',.18,.14);op(156,66,'×','blue');op(156,37,'+','green');
+      line(207,37,207,67,'green',.69,.12);line(207,84,207,67,'green',.53,.24);
+      op(207,67,'×','green');line(218,67,246,67,'green',.8,.18,true);
+    }else{
+      path('M54 37V62H130V83','orange',.12,.32,true);op(54,62,'×','orange');
+      line(54,84,54,73,'orange',.12,.15,true);path('M130 84V64H207V48','blue',.44,.32,true);
+      line(207,84,207,64,'purple',.47,.18);path('M207 84V76H166V48','purple',.29,.32,true);
+      op(166,37,'×','purple');op(207,64,'×','purple');op(207,37,'+','purple');
+    }
+  }else{
+    const xs=[34,96,158,223];
+    ['The','cat','sat','down'].forEach((word,i)=>box(xs[i],108,54,31,i===1?'purple':'blue',word));
+    const weights=[.39,.26,.13,.22];
+    xs.forEach((x,i)=>{
+      const d=i===1?'M86 91C58 42 135 42 106 91':'M96 91Q'+(96+x)/2+' '+[10,20,1,-42][i]+' '+x+' 91';
+      path(d,['blue','purple','orange','green'][i],i*.12,.52,true,1+weights[i]*6);
+    });
+  }
+}
+
+lessons.forEach(([title,url,summary,topic],i)=>{
+  const link=document.createElement('a'),n=String(i+1).padStart(2,'0');
+  link.className='card';link.dataset.url=url;link.href=url;
+  link.innerHTML='<div class="figure" aria-hidden="true"><span class="number">'+n+'</span><svg viewBox="0 0 260 150"></svg></div><div class="copy"><h2 class="title">'+title+arrow+'</h2><p>'+summary+'</p></div>';
+  $('models').append(link);preview(link.querySelector('.figure svg'),i);
+  const item=document.createElement('a');item.dataset.url=url;item.href=url;
+  item.innerHTML='<span>'+n+'</span>'+title+'<small>'+topic+'</small>';
+  $('steps').append(item);
+});
+function theme(value){
+  const dark=value==='dark';
+  document.documentElement.classList.toggle('dark',dark);
+  $('theme').innerHTML=dark?icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>')+'Light':icon('<path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/>')+'Dark';
+  save('lab-theme',value);
+  document.querySelectorAll('[data-url]').forEach(a=>a.href=a.dataset.url+(location.protocol==='file:'?'?theme='+value:''));
+}
+const requested=new URLSearchParams(location.search).get('theme');
+theme(['dark','light'].includes(requested)?requested:read('lab-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+$('theme').onclick=()=>theme(document.documentElement.classList.contains('dark')?'light':'dark');
+window.addEventListener('pageshow',e=>{if(e.persisted&&read('lab-theme'))theme(read('lab-theme'))});
+$('guide').onclick=()=>$('path').showModal();
+$('closePath').onclick=()=>$('path').close();
+$('top').onclick=()=>{window.scrollTo(0,0);$('guide').focus({preventScroll:true})};
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let running=false,elapsed=1600,lastFrame=0,request=0;
+function render(ms){
+  const t=(ms%4800)/4800;
+  tasks.forEach(update=>update(t));
+}
+function tick(now){
+  if(!running)return;
+  if(!lastFrame)lastFrame=now;
+  if(now-lastFrame>=32){elapsed+=Math.min(100,now-lastFrame);lastFrame=now;render(elapsed)}
+  request=requestAnimationFrame(tick);
+}
+function setMotion(on){
+  running=on;cancelAnimationFrame(request);lastFrame=0;
+  $('motion').innerHTML=on?icon('<path d="M8 5v14M16 5v14" stroke-width="3"/>')+'Pause previews':icon('<path d="m6 4 13 8-13 8Z"/>')+'Play previews';
+  if(on&&!document.hidden)request=requestAnimationFrame(tick);
+}
+$('motion').onclick=()=>{setMotion(!running);save('lab-motion',running?'on':'off')};
+document.addEventListener('visibilitychange',()=>setMotion(running));
+reduced.addEventListener('change',()=>setMotion(!reduced.matches&&read('lab-motion')!=='off'));
+render(elapsed);setMotion(!reduced.matches&&read('lab-motion')!=='off');
+</script>
+</body>
+</html>

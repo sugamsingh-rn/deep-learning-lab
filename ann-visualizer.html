@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ANN / MLP Visualizer — Forward, Backprop &amp; Gradient Descent</title>
+
+<!-- KaTeX (optional). Page must work if these fail to load. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
+      onerror="window.__katexCSSFailed=true">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"
+        onerror="window.__katexFailed=true"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onerror="window.__katexFailed=true"></script>
+
+<style>
+:root{
+  --bg:#f7f8fa; --panel:#ffffff; --ink:#1c2230; --muted:#6b7480; --line:#e2e6ec;
+  --pos:#2b7bd6;   /* blue  = positive */
+  --neg:#e08a2b;   /* orange = negative */
+  --zero:#f3f4f6;
+  --grad:#d63b3b;  /* red = gradient / backward */
+  --accent:#3a6df0;
+  --good:#1f9d57;
+  --radius:12px;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  line-height:1.45; -webkit-font-smoothing:antialiased;
+}
+.num{font-family:var(--mono); font-variant-numeric:tabular-nums}
+header{
+  padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel);
+  display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;
+}
+header h1{font-size:16px; margin:0; font-weight:650}
+header .sub{color:var(--muted); font-size:12.5px}
+.tabs{display:flex; gap:6px; margin-left:auto}
+.tab{
+  border:1px solid var(--line); background:#fff; color:var(--ink);
+  padding:7px 16px; border-radius:999px; cursor:pointer; font-size:13.5px; font-weight:550;
+}
+.tab[aria-selected="true"]{background:var(--accent); color:#fff; border-color:var(--accent)}
+.tab:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+main{padding:18px; max-width:1280px; margin:0 auto}
+.view{display:none}
+.view.active{display:block}
+
+.panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px}
+.grid2{display:grid; grid-template-columns:1fr 340px; gap:16px}
+@media(max-width:900px){ .grid2{grid-template-columns:1fr} }
+
+/* ---- controls ---- */
+.controls{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px}
+button.ctrl{
+  border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px;
+  padding:7px 12px; font-size:13px; cursor:pointer; font-weight:550;
+}
+button.ctrl:hover{border-color:var(--accent)}
+button.ctrl:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button.ctrl.primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+button.ctrl:disabled{opacity:.45; cursor:default}
+.controls label{font-size:12.5px; color:var(--muted); display:flex; gap:6px; align-items:center}
+input[type=range]{accent-color:var(--accent)}
+.phasebadge{font-size:12px; color:var(--muted)}
+.phasebadge b{color:var(--ink)}
+
+/* ---- network svg ---- */
+.netwrap{position:relative; width:100%}
+svg.net{width:100%; height:auto; display:block; touch-action:none}
+.neuronTip{
+  position:absolute; pointer-events:none; z-index:5;
+  background:#10141c; color:#fff; padding:7px 9px; border-radius:8px; font-size:12px;
+  box-shadow:0 6px 18px rgba(0,0,0,.18); max-width:230px; opacity:0; transition:opacity .12s;
+}
+.neuronTip.show{opacity:1}
+.neuronTip .num{color:#9ad}
+
+.legend{display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px}
+.legend .bar{height:12px; width:120px; border-radius:6px;
+  background:linear-gradient(90deg,var(--neg),#fff,var(--pos)); border:1px solid var(--line)}
+
+.readout{font-size:13px}
+.readout .row{display:flex; justify-content:space-between; gap:10px; padding:3px 0; border-bottom:1px dashed var(--line)}
+.readout .row:last-child{border-bottom:none}
+.lossbig{font-size:22px; font-weight:700}
+.lossbig.down{color:var(--good)}
+
+canvas.loss{width:100%; height:130px; border:1px solid var(--line); border-radius:8px; background:#fff}
+
+/* ---- rigorous ---- */
+.rig-grid{display:grid; grid-template-columns:1fr; gap:16px}
+.layerCard h3{margin:0 0 8px; font-size:14px}
+.heat{display:grid; gap:3px; margin:6px 0}
+.cell{
+  width:46px; height:34px; border-radius:6px; display:flex; align-items:center; justify-content:center;
+  font-size:11.5px; cursor:pointer; border:1px solid rgba(0,0,0,.06); position:relative;
+  font-family:var(--mono); font-variant-numeric:tabular-nums;
+}
+.cell.sel{outline:3px solid var(--accent); outline-offset:1px; z-index:2}
+.vecstrip{display:flex; gap:3px; flex-wrap:wrap; margin:4px 0}
+.vbar{width:46px; height:26px; border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:11px; border:1px solid rgba(0,0,0,.06)}
+input.numf{
+  width:78px; font-family:var(--mono); font-variant-numeric:tabular-nums;
+  border:1px solid var(--line); border-radius:6px; padding:5px 6px; font-size:12.5px;
+}
+input.numf:focus-visible{outline:2px solid var(--accent)}
+select.sel{border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:13px; background:#fff}
+table.io{border-collapse:collapse; font-size:13px}
+table.io td{padding:3px 8px}
+.chain{background:#fbfcfe; border:1px solid var(--line); border-radius:10px; padding:12px; margin-top:10px}
+.chain .eq{margin:6px 0}
+.chain .factors{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px}
+.chip{background:#eef2fb; border:1px solid #d8e0f5; border-radius:7px; padding:3px 8px; font-family:var(--mono); font-size:12px}
+.chip.res{background:#e8f6ee; border-color:#bfe6cd}
+.note{font-size:12px; color:var(--muted); background:#fbfbfd; border:1px dashed var(--line); border-radius:10px; padding:10px 12px; margin-top:12px}
+.note b{color:var(--ink)}
+.archbar{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--line)}
+.archbar .layerctl{display:flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:8px; padding:4px 6px}
+.archbar .layerctl span{font-size:12px; color:var(--muted)}
+.miniBtn{border:1px solid var(--line); background:#fff; border-radius:6px; width:24px; height:24px; cursor:pointer; font-size:14px; line-height:1}
+.miniBtn:hover{border-color:var(--accent)}
+.warn{color:var(--neg); font-size:12px}
+h2.sec{font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px}
+
+@media(prefers-reduced-motion:reduce){
+  *{transition:none !important; animation:none !important}
+}
+@media(max-width:520px){
+  .cell{width:38px; height:30px; font-size:10.5px}
+  .vbar{width:38px}
+  main{padding:12px}
+}
+
+:root{--bg:#f3f6fb;--muted:#54647b;--line:#d8e1ee;--pos:#1561da;--neg:#ab5400;--grad:#c92e48;--accent:#195de2;--glow:#bddaff;--surface:#eef4ff}
+:root.dark{color-scheme:dark;--bg:#070f20;--panel:#0e1a30;--surface:#152641;--ink:#eef5ff;--muted:#afc1dc;--line:#293d5b;--pos:#65beff;--neg:#ffb555;--grad:#ff7089;--good:#53e3af;--glow:#194d92}
+header{padding:14px max(4vw,calc(50vw - 590px));gap:12px}
+header h1,.heading,.metric{display:flex;align-items:center;gap:10px}
+header h1{font-size:19px;letter-spacing:-.6px}
+main{max-width:1220px;padding:24px 20px}
+.heading,.metric{justify-content:space-between}
+.heading{margin-bottom:18px;flex-wrap:wrap}
+.heading h2{margin:3px 0 0;font-size:clamp(26px,3vw,36px);letter-spacing:-1.3px;line-height:1.15}
+small{font-size:11px;letter-spacing:1.5px;font-weight:750;color:var(--pos)}
+.phasebadge{font:13px var(--mono)}
+.panel{min-width:0;padding:22px;border-radius:18px;box-shadow:0 6px 24px #08183808;overflow:auto}
+.tab,button.ctrl,.miniBtn,select.sel,input.numf,.note,.chain,.chip,.chip.res,canvas.loss{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tab,button.ctrl{border-radius:9px;padding:10px 15px;font-size:14px}
+button:hover{filter:brightness(1.09)}
+#iPlay{min-width:100px}
+.board{display:flex;flex-direction:column;justify-content:center}
+.netwrap{background:radial-gradient(var(--line) .75px,transparent .9px) center/18px 18px}
+svg.net{touch-action:pan-y}
+.net text,.pulse{pointer-events:none}
+.net circle:hover,.net circle:focus{stroke-width:4;outline:none}
+.legend{justify-content:center;font-weight:600;margin:0 0 18px}
+.board .controls{border-top:1px solid var(--line);padding-top:18px}
+.board label{margin-left:auto}
+#iSpeed{width:88px}
+#timeline{display:flex;gap:5px}
+#timeline button{flex:1;cursor:pointer;background:var(--line);border:0;border-radius:4px;height:8px;padding:0}
+#timeline .done{background:var(--pos)}
+aside h2{font-size:23px;margin:5px 0;letter-spacing:-.6px}
+#explain{color:var(--muted);font-size:15px;margin:6px 0 14px;min-height:66px}
+#detail{background:var(--surface);color:var(--pos);border-radius:10px;font-size:14px;padding:12px;margin-bottom:20px;min-height:66px;white-space:pre-line}
+.metric{margin:10px 0 18px;font-size:14px}
+#iLoss{font-size:19px}
+canvas.loss{height:auto;display:block}
+@media(max-width:950px){.grid2{grid-template-columns:minmax(0,1fr)}.board label{margin:0}}
+@media(max-width:600px){header{padding:10px 14px}.tabs{order:3;width:100%}.tab{flex:1}#theme{margin-left:auto}main{padding:16px 10px}.panel{padding:13px}.board button.ctrl{padding:9px 7px;font-size:13px}#iPlay{min-width:74px}.legend{gap:7px;font-size:10px}.board .controls{justify-content:center}.heading{gap:6px}}
+.labHome{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}.labHome:hover{color:var(--pos)}
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="index.html" class="labHome" aria-label="Deep Learning Lab home"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24L16 6L27 24Z" stroke="currentColor" stroke-width="2" fill="none"/><g fill="var(--pos)"><circle cx="5" cy="24" r="4"/><circle cx="16" cy="6" r="4"/><circle cx="27" cy="24" r="4"/></g></svg>Deep Learning Lab</a></h1>
+  <div class="tabs" role="tablist" aria-label="View mode">
+    <button class="tab" id="tabIntuition" role="tab" aria-selected="true" aria-controls="viewIntuition">Intuition</button>
+    <button class="tab" id="tabRigorous"  role="tab" aria-selected="false" aria-controls="viewRigorous">Rigorous</button>
+  </div>
+  <button class="ctrl" id="theme" aria-label="Switch color theme"></button>
+</header>
+
+<main>
+  <!-- ============ INTUITION ============ -->
+  <section class="view active" id="viewIntuition" role="tabpanel" aria-labelledby="tabIntuition">
+    <div class="heading"><div><small>ANN &nbsp; / &nbsp; MULTILAYER PERCEPTRON</small>
+      <h2 id="stage"></h2></div><span class="phasebadge">Epoch <b id="iIter">0</b> &nbsp; · &nbsp; <b id="iPhase"></b></span></div>
+    <div class="grid2">
+      <div class="panel board">
+        <div class="netwrap" id="netwrap">
+          <svg class="net" id="netsvg" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid meet" aria-label="Neural network diagram"></svg>
+          <div class="neuronTip" id="tip"></div>
+        </div>
+        <div class="legend"><span style="color:var(--pos)">━ Positive weight</span><span style="color:var(--neg)">━ Negative weight</span><span style="color:var(--grad)">← Gradient</span></div>
+        <div class="controls">
+          <button class="ctrl primary" id="iPlay">▶ Play</button>
+          <button class="ctrl" id="iBack">← Back</button>
+          <button class="ctrl" id="iStep">Step →</button>
+          <button class="ctrl" id="iReset">↺ Reset</button>
+          <label>Speed <input type="range" id="iSpeed" min="200" max="1400" value="400" step="50"></label>
+        </div>
+        <div id="timeline" aria-label="Training steps"></div>
+      </div>
+      <aside class="panel">
+        <small id="counter"></small><h2 id="action"></h2>
+        <p id="explain"></p><div id="detail" class="num"></div>
+        <h2 class="sec">Predictions &amp; targets</h2>
+        <div class="readout" id="iReadout"></div>
+        <div class="row metric">Total loss <strong class="num" id="iLoss">—</strong></div>
+        <h2 class="sec">Loss over epochs</h2>
+        <canvas class="loss" id="lossCanvas" width="600" height="190"></canvas>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ RIGOROUS ============ -->
+  <section class="view" id="viewRigorous" role="tabpanel" aria-labelledby="tabRigorous">
+    <div class="controls">
+      <button class="ctrl primary" id="rStep">Step: one full epoch ▸</button>
+      <button class="ctrl" id="rReset">⟲ Reset to seed</button>
+      <label>activation
+        <select class="sel" id="rAct"><option value="sigmoid">sigmoid</option><option value="tanh">tanh</option><option value="relu">ReLU</option></select>
+      </label>
+      <label>loss
+        <select class="sel" id="rLoss"><option value="mse">MSE (½Σ)</option><option value="ce">cross-entropy</option></select>
+      </label>
+      <label>η <input class="numf" id="rEta" value="0.5" style="width:60px"></label>
+      <label><input type="checkbox" id="rUpdB"> update biases too</label>
+      <span class="phasebadge">epoch <b id="rIter">0</b></span>
+    </div>
+    <div class="warn" id="rOracleWarn" style="margin-bottom:8px"></div>
+
+    <div class="panel" style="margin-bottom:16px">
+      <div class="archbar" id="archbar"></div>
+      <h2 class="sec">Inputs &amp; targets</h2>
+      <div id="ioEditor"></div>
+    </div>
+
+    <div class="rig-grid" id="layersGrid"></div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2 class="sec">Output &amp; total loss</h2>
+      <div class="readout" id="rOut"></div>
+    </div>
+
+    <div class="chain" id="chainBox">
+      <b>Click any weight cell above</b> to see its full chain-rule gradient and the <span class="num">w − η·∂L/∂w</span> update.
+    </div>
+
+    <div class="note" id="conv"></div>
+  </section>
+</main>
+
+<script>
+/* ================================================================
+   MATH ENGINE  (pure functions, no DOM)  — exposed on window.__model
+   Model: { layers:[{W:[m][n], b:[m], act}], loss, eta, updateBiases }
+   W[j][k] : weight into current-unit j from prev-unit k  (W ∈ ℝ^{m×n})
+   ================================================================ */
+const clone = o => JSON.parse(JSON.stringify(o));
+
+const Act = {
+  sigmoid: x => 1/(1+Math.exp(-x)),
+  tanh:    x => Math.tanh(x),
+  relu:    x => x>0 ? x : 0,
+};
+// derivative expressed from pre-activation z and post-activation a
+const ActD = {
+  sigmoid: (z,a) => a*(1-a),
+  tanh:    (z,a) => 1 - a*a,
+  relu:    (z,a) => z>0 ? 1 : 0,
+};
+function softmax(v){
+  const m = Math.max(...v);
+  const e = v.map(x=>Math.exp(x-m));
+  const s = e.reduce((p,c)=>p+c,0);
+  return e.map(x=>x/s);
+}
+function matVec(W,x){ return W.map(row => row.reduce((s,w,k)=>s+w*x[k],0)); }
+function transpose(W){ return W[0].map((_,k)=>W.map(row=>row[k])); }
+
+function forward(model, x){
+  const zs=[], as=[x.slice()];
+  let a = x;
+  for(let l=0;l<model.layers.length;l++){
+    const L=model.layers[l];
+    const z = matVec(L.W,a).map((v,j)=>v+L.b[j]);
+    let an;
+    if(L.act==='softmax') an = softmax(z);
+    else an = z.map(Act[L.act]);
+    zs.push(z); as.push(an); a=an;
+  }
+  return {zs, as, out: as[as.length-1]};
+}
+
+function computeLoss(model, out, y){
+  if(model.loss==='mse') return 0.5*out.reduce((s,o,i)=>s+(y[i]-o)*(y[i]-o),0);
+  // cross-entropy
+  return -y.reduce((s,yi,i)=>s+ yi*Math.log(Math.max(out[i],1e-12)),0);
+}
+
+function backward(model, fwd, y){
+  const L = model.layers.length;
+  const {zs,as}=fwd;
+  const deltas = new Array(L);
+  const lastAct = model.layers[L-1].act;
+  const out = as[L];
+  // output-layer delta
+  if(model.loss==='ce' && (lastAct==='softmax'||lastAct==='sigmoid')){
+    deltas[L-1] = out.map((o,i)=>o-y[i]);                 // simplifies to ŷ−y
+  } else { // MSE (or generic): δ = (a−y) ⊙ φ'(z)
+    deltas[L-1] = out.map((o,i)=> (o-y[i]) * ActD[lastAct](zs[L-1][i], o));
+  }
+  // hidden deltas
+  for(let l=L-2;l>=0;l--){
+    const Wn = transpose(model.layers[l+1].W);            // (n×m)
+    const up = matVec(Wn, deltas[l+1]);                   // ∂E/∂a^l
+    deltas[l] = up.map((u,j)=> u * ActD[model.layers[l].act](zs[l][j], as[l+1][j]));
+  }
+  // gradients
+  const gradW = model.layers.map((Lr,l)=>
+    Lr.W.map((row,j)=> row.map((_,k)=> deltas[l][j]*as[l][k])));
+  const gradb = deltas.map(d=>d.slice());
+  return {deltas, gradW, gradb};
+}
+
+function applyUpdate(model, grads, eta, updateBiases){
+  const m = clone(model);
+  for(let l=0;l<m.layers.length;l++){
+    for(let j=0;j<m.layers[l].W.length;j++){
+      for(let k=0;k<m.layers[l].W[j].length;k++){
+        m.layers[l].W[j][k] -= eta*grads.gradW[l][j][k];
+      }
+      if(updateBiases) m.layers[l].b[j] -= eta*grads.gradb[l][j];
+    }
+  }
+  return m;
+}
+
+// One epoch: forward, backward, update -> returns new model + diagnostics
+function epoch(model){
+  const x = model.x, y = model.y;
+  const fwd = forward(model, x);
+  const loss = computeLoss(model, fwd.out, y);
+  const grads = backward(model, fwd, y);
+  const next = applyUpdate(model, grads, model.eta, model.updateBiases);
+  next.x = x.slice(); next.y = y.slice();
+  return {fwd, loss, grads, next};
+}
+
+function runEpochs(model, n){
+  let m = clone(model), last=null;
+  for(let i=0;i<n;i++){ last = epoch(m); m = last.next; }
+  const fwd = forward(m, m.x);
+  return {model:m, finalLoss:computeLoss(m,fwd.out,m.y), out:fwd.out, lastStep:last};
+}
+
+// 3-factor chain-rule decomposition for weight (l,j,k)
+function weightFactors(model, fwd, bwd, l, j, k){
+  const grad = bwd.gradW[l][j][k];
+  const L = model.layers.length;
+  const lastAct = model.layers[L-1].act;
+  const aPrev = fwd.as[l][k];                 // ∂net/∂w
+  const phiP  = ActD[model.layers[l].act](fwd.zs[l][j], fwd.as[l+1][j]); // ∂a/∂net
+  let dEda;                                   // ∂E/∂a   (upstream sensitivity)
+  if(l===L-1){
+    if(model.loss==='mse') dEda = fwd.as[l+1][j]-model.y[j];
+    else dEda = null; // ce simplification: shown as combined δ instead
+  } else {
+    const Wn = transpose(model.layers[l+1].W);
+    dEda = matVec(Wn, bwd.deltas[l+1])[j];
+  }
+  return {grad, aPrev, phiP, dEda, delta:bwd.deltas[l][j]};
+}
+
+window.__model = { Act, ActD, softmax, matVec, transpose, forward, computeLoss,
+                   backward, applyUpdate, epoch, runEpochs, weightFactors, clone };
+
+/* ================================================================
+   SEED  (Matt Mazur "Step by Step Backpropagation Example")
+   ================================================================ */
+function seedModel(){
+  return {
+    layers:[
+      {W:[[0.15,0.20],[0.25,0.30]], b:[0.35,0.35], act:'sigmoid'},  // hidden
+      {W:[[0.40,0.45],[0.50,0.55]], b:[0.60,0.60], act:'sigmoid'},  // output
+    ],
+    loss:'mse', eta:0.5, updateBiases:false,
+    x:[0.05,0.10], y:[0.01,0.99],
+  };
+}
+
+/* ================================================================
+   SIMULATION / TRANSPORT  (shared by both modes)
+   Step granularity = one phase. Phases of an epoch:
+     fwd-layer-0 .. fwd-layer-(L-1), loss, bwd-layer-(L-1) .. bwd-layer-0, update
+   pos = absolute phase index over time; 0 = initial untouched state.
+   We replay from baseSeed deterministically (no hidden mutable history).
+   ================================================================ */
+const Sim = {
+  base: seedModel(),          // the editable model = state at start of an epoch
+  iter: 0,                    // completed epochs since seed
+  phase: 0,                   // phase within current epoch view (0..P)
+  lossHist: [],               // {iter, loss}
+  cache: null,                // {fwd, loss, grads, next} for current base
+  recompute(){ this.cache = epoch(this.base); },
+  phaseCount(){ return this.base.layers.length*2 + 2; }, // fwd*L + loss + bwd*L + update
+  // phase labels
+  phaseLabel(){
+    const L=this.base.layers.length;
+    const p=this.phase;
+    if(p===0) return this.iter>0 ? 'updated · next epoch' : 'initial';
+    if(p<=L) return `forward → layer ${p}`;
+    if(p===L+1) return 'compute loss';
+    // p in [L+2 .. 2L+1]: backward, layer L down to 1
+    return `backward ← layer ${2*L+1 - p + 1}`;
+  },
+  reset(full){
+    if(full) { this.base = seedModel(); }
+    this.iter=0; this.phase=0; this.lossHist=[]; this.recompute();
+  },
+  // advance one phase; rolls into next epoch (applies update) when phase passes end
+  step(){
+    const P=this.phaseCount();
+    if(this.phase < P){ this.phase++; }
+    if(this.phase===P){
+      // update phase reached: record loss, advance epoch, reset phase to 0 of next
+      this.lossHist.push({iter:this.iter, loss:this.cache.loss});
+      this.base = this.cache.next; this.iter++; this.phase=0; this.recompute();
+    }
+  },
+  stepBack(){
+    if(this.phase>0){ this.phase--; return; }
+    if(this.iter>0){
+      // rebuild base at iter-1 by replaying from seed
+      const seed=seedModel();
+      // preserve current editable seed if user changed arch/values: we replay from the
+      // model that produced this run. We snapshot seed at reset; here replay from seedSnapshot.
+      let m=clone(Sim.seedSnapshot);
+      for(let i=0;i<this.iter-1;i++){ m = epoch(m).next; }
+      this.base=m; this.iter--; this.phase=this.phaseCount()-1; this.recompute();
+      this.lossHist.pop();
+    }
+  },
+  seedSnapshot: seedModel(),
+};
+Sim.seedSnapshot = clone(Sim.base);
+Sim.recompute();
+
+window.__sim = Sim;  // for headless transport tests
+
+/* ================================================================
+   RENDER LAYER
+   ================================================================ */
+const $ = id => document.getElementById(id);
+const fmt = (n,d=6) => (n===null||n===undefined||Number.isNaN(n)) ? '—' :
+   (Math.abs(n)>=1000? n.toFixed(2) : n.toFixed(d));
+const fmt3 = n => fmt(n,4);
+
+// diverging blue/orange color for a value given a scale max
+function valColor(v, max){
+  const t = Math.max(-1, Math.min(1, v/(max||1)));
+  if(t>=0){ // white -> blue
+    const r=Math.round(255+(43-255)*t), g=Math.round(255+(123-255)*t), b=Math.round(255+(214-255)*t);
+    return `rgb(${r},${g},${b})`;
+  } else { // white -> orange
+    const a=-t; const r=Math.round(255+(224-255)*a), g=Math.round(255+(138-255)*a), b=Math.round(255+(43-255)*a);
+    return `rgb(${r},${g},${b})`;
+  }
+}
+function txtOn(v,max){ return Math.abs((v/(max||1)))>0.62 ? '#fff' : '#1c2230'; }
+
+/* ---------- KaTeX helper (graceful) ---------- */
+function renderMath(){
+  if(window.renderMathInElement && !window.__katexFailed){
+    try{ renderMathInElement(document.body,{delimiters:[
+      {left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]}); }catch(e){}
+  }
+}
+
+/* ---------- tab switching ---------- */
+function selectTab(which){
+  const intu = which==='intuition';
+  $('tabIntuition').setAttribute('aria-selected', intu);
+  $('tabRigorous').setAttribute('aria-selected', !intu);
+  $('viewIntuition').classList.toggle('active', intu);
+  $('viewRigorous').classList.toggle('active', !intu);
+  if(intu){ drawNet(); } else { setPlaying(false); renderRigorous(); }
+}
+$('tabIntuition').onclick=()=>selectTab('intuition');
+$('tabRigorous').onclick=()=>selectTab('rigorous');
+
+/* ================= INTUITION: network SVG ================= */
+const SVGNS='http://www.w3.org/2000/svg';
+let neuronPos = []; // [layer][unit] -> {cx,cy} in svg units
+
+function weightMax(){
+  let m=0; Sim.base.layers.forEach(L=>L.W.forEach(r=>r.forEach(w=>m=Math.max(m,Math.abs(w)))));
+  return m||1;
+}
+function actMax(fwd){ let m=0; fwd.as.forEach(a=>a.forEach(v=>m=Math.max(m,Math.abs(v)))); return m||1; }
+
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const duration=()=>1600-Number($('iSpeed').value);
+function theme(dark){
+  document.documentElement.classList.toggle('dark',dark);
+  $('theme').textContent=dark?'☀ Light':'☾ Dark';
+  const preference=dark?'dark':'light';
+  try{localStorage.setItem('lab-theme',preference);localStorage.setItem('ann-theme',preference)}catch{}
+  if(location.protocol==='file:')document.querySelector('.labHome').href='index.html?theme='+preference;
+  drawLossCurve();
+}
+let initial=new URLSearchParams(location.search).get('theme');
+if(initial!=='dark'&&initial!=='light'){
+  try{initial=localStorage.getItem('lab-theme')||localStorage.getItem('ann-theme')}catch{}
+  initial=initial||'dark';
+}
+theme(initial==='dark');
+$('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
+
+function guide(){
+  const {phase:p,base:m,cache:c}=Sim, n=m.layers.length, total=Sim.phaseCount();
+  let heading, title, description, math;
+  if(!p){
+    heading=Sim.iter?'Gradient descent':'Forward pass';
+    title=Sim.iter?'Update weights':'Start with the inputs';
+    description=Sim.iter?'Each weight moves against its gradient. The next pass uses the updated weights.':'Follow the blue paths from left to right. Press Play to train the network or Step to follow one calculation at a time.';
+    math=Sim.iter?'Learning rate = '+m.eta+'\nNew w₁₁ = '+fmt(m.layers[0].W[0][0]):'Input vector\n[ '+m.x.map(x=>fmt(x,3)).join(', ')+' ]';
+  }else if(p<=n){
+    heading='Forward pass';
+    title=p===n?'Predict outputs':'Combine inputs';
+    description='Multiply each incoming value by its weight, add the bias and apply '+m.layers[p-1].act+'. Here is the first neuron.';
+    math='Weighted sum = '+fmt(c.fwd.zs[p-1][0])+'\nActivation   = '+fmt(c.fwd.as[p][0]);
+  }else if(p===n+1){
+    heading='Loss calculation';title='Measure the error';
+    description='Compare each prediction with its target. A smaller loss means the predictions are closer to the targets.';
+    math=(m.loss==='ce'?'Cross-entropy':'Half squared error')+'\nLoss = '+fmt(c.loss);
+  }else{
+    const l=2*n+1-p;
+    heading='Backpropagation';title=l===n-1?'Trace the output error':'Pass the error back';
+    description='The red pulses trace gradients in reverse. Each gradient tells us how changing a weight affects the loss.';
+    math='Layer '+(l+1)+' · first weight\n∂L/∂w₁₁ = '+fmt(c.grads.gradW[l][0][0]);
+  }
+  $('stage').textContent=heading;$('action').textContent=title;
+  $('explain').textContent=description;$('detail').textContent=math;
+  $('counter').textContent='STEP '+(p+1)+' OF '+total;
+  const bar=$('timeline');
+  if(bar.children.length!==total){
+    bar.replaceChildren();
+    for(let i=0;i<total;i++){
+      const btn=document.createElement('button');
+      btn.title='Jump to step '+(i+1);
+      btn.onclick=()=>{setPlaying(false);Sim.phase=i;drawNet()};
+      bar.append(btn);
+    }
+  }
+  [...bar.children].forEach((btn,i)=>btn.classList.toggle('done',i<=p));
+}
+function drawNet(){
+  guide();
+  $('tip').classList.remove('show');
+  const svg=$('netsvg'); while(svg.firstChild) svg.removeChild(svg.firstChild);
+  const L=Sim.base.layers;
+  const sizes=[L[0].W[0].length, ...L.map(l=>l.W.length)]; // [nIn, n1, ..., nOut]
+  const W=600, H=Math.max(300, Math.max(...sizes)*70+60);
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const cols=sizes.length;
+  const colX = i => 60 + i*( (W-120)/(cols-1||1) );
+  const colY = (i,n) => { const gap=Math.min(140,(H-52)/n); const top=H/2-(n-1)*gap/2; return top+i*gap; };
+  neuronPos = sizes.map((n,li)=> Array.from({length:n},(_,u)=>({cx:colX(li),cy:colY(u,n)})));
+
+  const fwd=Sim.cache.fwd, bwd=Sim.cache.grads;
+  const wMax=weightMax(), aMax=actMax(fwd);
+  const phase=Sim.phase, Ltot=L.length;
+  const fwdReached = phase; // layer index reached by forward (1..L means up to that layer)
+  const inBackward = phase> Ltot+1;
+  const bwdLayer = inBackward ? (2*Ltot+1 - phase) : -1; // which layer's δ is flowing
+
+  // edges
+  for(let li=0; li<L.length; li++){
+    const Wl=L[li].W;
+    for(let j=0;j<Wl.length;j++){
+      for(let k=0;k<Wl[j].length;k++){
+        const a=neuronPos[li][k], b=neuronPos[li+1][j];
+        const w=Wl[j][k];
+        const line=document.createElementNS(SVGNS,'line');
+        line.setAttribute('x1',a.cx); line.setAttribute('y1',a.cy);
+        line.setAttribute('x2',b.cx); line.setAttribute('y2',b.cy);
+        const showGrad = inBackward && (li===bwdLayer);
+        line.setAttribute('stroke', showGrad ? 'var(--grad)' : (w>=0?'var(--pos)':'var(--neg)'));
+        line.setAttribute('stroke-width', (0.6+3.4*Math.abs(w)/wMax).toFixed(2));
+        const active=showGrad || phase===li+1;
+        line.setAttribute('stroke-opacity',active?.95:phase===0?.65:.38);
+        svg.appendChild(line);
+        if(active && !reduced.matches && (showGrad?bwd.gradW[li][j][k]:w*fwd.as[li][k])!==0){
+          const dot=document.createElementNS(SVGNS,'ellipse');
+          dot.setAttribute('rx',5);dot.setAttribute('ry',5);
+          dot.setAttribute('fill',line.getAttribute('stroke'));
+          dot.style.filter='drop-shadow(0 0 5px '+line.getAttribute('stroke')+')';
+          dot.setAttribute('stroke','white');
+          dot.setAttribute('class','pulse');
+          svg.appendChild(dot);
+          const [start,end]=showGrad?[b,a]:[a,b];
+          dot.animate([start,end].map(pt=>({transform:'translate('+pt.cx+'px,'+pt.cy+'px)'})),{duration:duration(),easing:'ease-in-out'});
+        }
+      }
+    }
+  }
+  // neurons
+  for(let li=0; li<neuronPos.length; li++){
+    for(let u=0; u<neuronPos[li].length; u++){
+      const p=neuronPos[li][u];
+      const lit = li<=fwdReached || phase>=Ltot+1; // forward reached this layer
+      const aval = fwd.as[li][u];
+      const c=document.createElementNS(SVGNS,'circle');
+      const color=inBackward && li===bwdLayer+1?'var(--grad)':li===0?'#17b4ae':li===Ltot?'#9471f5':'var(--pos)';
+      c.setAttribute('cx',p.cx); c.setAttribute('cy',p.cy); c.setAttribute('r',29);
+      c.setAttribute('fill','var(--panel)');
+      c.setAttribute('stroke',color);
+      c.setAttribute('stroke-width',lit?2.4:1.5);
+      if(lit){
+        c.style.fill='color-mix(in srgb, '+color+' '+(10+24*Math.abs(aval)/aMax)+'%,var(--panel))';
+        c.style.filter='drop-shadow(0 0 7px var(--glow))';
+      }
+      c.dataset.li=li; c.dataset.u=u;
+      c.style.cursor='pointer';
+      const showVal=()=>showTip(li,u);
+      c.addEventListener('mouseenter',showVal);
+      c.addEventListener('mouseleave',()=>$('tip').classList.remove('show'));
+      c.addEventListener('click',showVal);c.addEventListener('blur',()=>$('tip').classList.remove('show')); c.addEventListener('focus',showVal); c.setAttribute('tabindex','0');
+      svg.appendChild(c);
+      // value label
+      {
+        const t=document.createElementNS(SVGNS,'text');
+        t.setAttribute('x',p.cx); t.setAttribute('y',p.cy+4); t.setAttribute('text-anchor','middle');
+        t.setAttribute('font-size','14'); t.setAttribute('font-weight','650');
+        t.setAttribute('fill','var(--ink)'); t.textContent=lit?aval.toFixed(2):(li===Ltot?'o':'h')+(u+1);
+        svg.appendChild(t);
+      }
+    }
+  }
+  // column labels
+  const labels=['input', ...L.map((_,i)=> i===L.length-1?'output':`hidden ${i+1}`)];
+  labels.forEach((lab,i)=>{
+    const t=document.createElementNS(SVGNS,'text');
+    t.setAttribute('x',colX(i)); t.setAttribute('y',18); t.setAttribute('text-anchor','middle');
+    t.setAttribute('font-size','14'); t.setAttribute('fill','var(--muted)'); t.textContent=lab.toUpperCase();
+    svg.appendChild(t);
+  });
+  updateIntuitionReadout();
+  $('iIter').textContent=Sim.iter;
+  $('iPhase').textContent=Sim.phaseLabel();
+}
+
+function showTip(li,u){
+  const tip=$('tip'); const fwd=Sim.cache.fwd;
+  const svg=$('netsvg'); const wrap=$('netwrap');
+  // MEASURE real DOM geometry for overlay alignment
+  const circles=svg.querySelectorAll('circle');
+  let target=null; circles.forEach(c=>{ if(+c.dataset.li===li && +c.dataset.u===u) target=c; });
+  if(!target) return;
+  const cb=target.getBoundingClientRect(), wb=wrap.getBoundingClientRect();
+  let html;
+  if(li===0){ html=`<b>input x${u+1}</b><br>value = <span class="num">${fmt(fwd.as[0][u])}</span>`; }
+  else{
+    const z=fwd.zs[li-1][u], a=fwd.as[li][u];
+    html=`<b>layer ${li}, unit ${u+1}</b><br>z = Σw·x+b = <span class="num">${fmt(z)}</span><br>a = φ(z) = <span class="num">${fmt(a)}</span>`;
+  }
+  tip.innerHTML=html;
+  tip.classList.add('show');
+  const tb=tip.getBoundingClientRect();
+  let x=cb.left-wb.left + cb.width/2 - tb.width/2;
+  let y=cb.top-wb.top - tb.height - 8;
+  x=Math.max(2, Math.min(x, wb.width-tb.width-2));
+  if(y<2) y=cb.top-wb.top + cb.height + 8;
+  tip.style.left=x+'px'; tip.style.top=y+'px';
+}
+
+function updateIntuitionReadout(){
+  const fwd=Sim.cache.fwd, y=Sim.base.y;
+  const showLoss = Sim.phase>=Sim.base.layers.length+1; // after loss phase
+  const ro=$('iReadout'); ro.innerHTML='';
+  fwd.out.forEach((o,i)=>{
+    const r=document.createElement('div'); r.className='row';
+    r.innerHTML=`<span>out&nbsp;o${i+1}</span><span class="num">${fmt(o)} <span style="color:var(--muted)">(target ${y[i]})</span></span>`;
+    ro.appendChild(r);
+  });
+  const lossEl=$('iLoss');
+  if(showLoss || Sim.iter>0){
+    lossEl.textContent=fmt(Sim.cache.loss);
+    const prev=Sim.lossHist.length?Sim.lossHist[Sim.lossHist.length-1].loss:Infinity;
+    lossEl.classList.toggle('down', Sim.cache.loss<prev);
+  } else { lossEl.textContent='—'; lossEl.classList.remove('down'); }
+  drawLossCurve();
+}
+
+function drawLossCurve(){
+  const cv=$('lossCanvas'); const ctx=cv.getContext('2d');
+  const W=cv.width, H=cv.height; ctx.clearRect(0,0,W,H);
+  const pts=Sim.lossHist.slice();
+  const css=getComputedStyle(document.documentElement);
+  pts.push({iter:Sim.iter,loss:Sim.cache.loss});
+  // include current (not-yet-committed) loss as a faint marker
+  ctx.strokeStyle=css.getPropertyValue('--line');ctx.lineWidth=1;
+  for(let i=1;i<4;i++)ctx.strokeRect(0,i*H/4,W,0);
+  if(pts.length===1){
+    ctx.fillStyle=css.getPropertyValue('--muted');ctx.font='25px system-ui';
+    ctx.fillText('Starting loss   '+fmt(Sim.cache.loss),30,80);
+    ctx.fillText('Train one epoch to plot the change.',30,122);
+    return;
+  }
+  const xs=pts.map(p=>p.iter), ls=pts.map(p=>p.loss);
+  const maxL=Math.max(...ls, Sim.cache.loss), minL=Math.min(...ls);
+  const maxX=Math.max(...xs,1);
+  const px=i=>20+(W-40)*(i/(maxX||1));
+  const py=v=>H-42-(H-95)*((v-minL)/((maxL-minL)||1));
+  ctx.strokeStyle=css.getPropertyValue('--pos'); ctx.lineWidth=2; ctx.beginPath();
+  pts.forEach((p,i)=>{ const X=px(p.iter),Y=py(p.loss); i?ctx.lineTo(X,Y):ctx.moveTo(X,Y); });
+  ctx.stroke();
+  ctx.fillStyle=css.getPropertyValue('--pos');
+  pts.forEach(p=>{ ctx.beginPath(); ctx.arc(px(p.iter),py(p.loss),2.5,0,7); ctx.fill(); });
+  ctx.fillStyle=css.getPropertyValue('--muted'); ctx.font='22px system-ui';
+  ctx.fillText('iter '+maxX, W-135, H-7); ctx.fillText('L='+fmt(maxL,4), 20, 30);
+}
+
+/* ---------- intuition controls / animation ---------- */
+let playTimer=null;
+function setPlaying(on){
+  if(on){
+    $('iPlay').textContent='⏸ Pause';
+    const tick=()=>{
+      Sim.step(); drawNet();
+      // stop when loss is tiny or after many epochs to avoid runaway
+      if(Sim.iter>=20000 || (Sim.cache.loss<1e-4 && Sim.phase===0)){ setPlaying(false); return; }
+    };
+    playTimer=setInterval(tick,duration());
+    if(Sim.phase===0 && Sim.iter===0) tick();
+    else $('netsvg').getAnimations({subtree:true}).forEach(a=>a.play());
+  } else {
+    $('iPlay').textContent='▶ Play';
+    if(playTimer) clearInterval(playTimer); playTimer=null;
+    $('netsvg').getAnimations({subtree:true}).forEach(a=>a.pause());
+  }
+}
+$('iPlay').onclick=()=> setPlaying(!playTimer);
+$('iStep').onclick=()=>{ setPlaying(false); Sim.step(); drawNet(); };
+$('iBack').onclick=()=>{ setPlaying(false); Sim.stepBack(); drawNet(); };
+$('iReset').onclick=()=>{ setPlaying(false); Sim.base=clone(Sim.seedSnapshot); Sim.reset(false); drawNet(); };
+$('iSpeed').oninput=()=>{ if(playTimer){ setPlaying(false); setPlaying(true);} };
+
+/* ================= RIGOROUS ================= */
+let selWeight=null; // {l,j,k}
+
+function renderRigorous(){
+  syncControls();
+  renderArchBar();
+  renderIO();
+  renderLayers();
+  renderOutputs();
+  renderChain();
+  renderConventions();
+  $('rIter').textContent=Sim.iter;
+  renderMath();
+}
+function syncControls(){
+  $('rAct').value=Sim.base.layers[0].act==='softmax'?'sigmoid':Sim.base.layers[0].act;
+  $('rLoss').value=Sim.base.loss;
+  $('rEta').value=Sim.base.eta;
+  $('rUpdB').checked=Sim.base.updateBiases;
+  $('rOracleWarn').textContent = Sim.base.updateBiases
+    ? '⚠ "update biases" is ON — results will diverge from the Matt Mazur reference (which holds biases fixed).' : '';
+}
+function renderArchBar(){
+  const bar=$('archbar'); bar.innerHTML='<span style="font-size:12px;color:var(--muted)">architecture:</span>';
+  const sizes=[Sim.base.layers[0].W[0].length, ...Sim.base.layers.map(l=>l.W.length)];
+  sizes.forEach((n,i)=>{
+    const ctl=document.createElement('div'); ctl.className='layerctl';
+    const isIO = (i===0||i===sizes.length-1);
+    const name = i===0?'in':(i===sizes.length-1?'out':`h${i}`);
+    ctl.innerHTML=`<span>${name}</span>`;
+    if(!isIO){
+      const minus=mkMini('−',()=>changeUnits(i,-1));
+      const plus=mkMini('+',()=>changeUnits(i,+1));
+      ctl.appendChild(minus);
+    }
+    const numb=document.createElement('b'); numb.style.fontSize='13px'; numb.textContent=n; ctl.appendChild(numb);
+    if(!isIO){ ctl.appendChild(mkMini('+',()=>changeUnits(i,+1)));
+      ctl.appendChild(mkMini('🗑',()=>removeLayer(i))); }
+    bar.appendChild(ctl);
+  });
+  bar.appendChild(mkMini('+ hidden layer',()=>addLayer()));
+}
+function mkMini(txt,fn){ const b=document.createElement('button'); b.className='miniBtn'; b.textContent=txt;
+  if(txt.length>2){b.style.width='auto'; b.style.padding='0 8px';} b.onclick=fn; return b; }
+
+function renderIO(){
+  const box=$('ioEditor'); box.innerHTML='';
+  const t=document.createElement('table'); t.className='io';
+  const x=Sim.base.x, y=Sim.base.y;
+  let rowx='<tr><td>inputs x</td>', rowy='<tr><td>targets y</td>';
+  x.forEach((v,i)=> rowx+=`<td><input class="numf" data-io="x" data-i="${i}" value="${v}"></td>`);
+  y.forEach((v,i)=> rowy+=`<td><input class="numf" data-io="y" data-i="${i}" value="${v}"></td>`);
+  t.innerHTML=rowx+'</tr>'+rowy+'</tr>';
+  box.appendChild(t);
+  box.querySelectorAll('input[data-io]').forEach(inp=> inp.onchange=()=>{
+    const v=parseFloat(inp.value); if(Number.isNaN(v)) return;
+    const arr= inp.dataset.io==='x'?Sim.base.x:Sim.base.y; arr[+inp.dataset.i]=v;
+    editChanged();
+  });
+}
+
+function renderLayers(){
+  const grid=$('layersGrid'); grid.innerHTML='';
+  const fwd=Sim.cache.fwd;
+  const wMax=weightMax();
+  Sim.base.layers.forEach((Lr,l)=>{
+    const card=document.createElement('div'); card.className='panel layerCard';
+    const title = l===Sim.base.layers.length-1?'Output layer':`Hidden layer ${l+1}`;
+    card.innerHTML=`<h3>${title} · W ∈ ℝ<sup>${Lr.W.length}×${Lr.W[0].length}</sup></h3>`;
+    // weight heatmap
+    const heat=document.createElement('div'); heat.className='heat';
+    heat.style.gridTemplateColumns=`repeat(${Lr.W[0].length}, 46px)`;
+    Lr.W.forEach((row,j)=> row.forEach((w,k)=>{
+      const c=document.createElement('div'); c.className='cell num';
+      c.style.background=valColor(w,wMax); c.style.color=txtOn(w,wMax);
+      c.textContent=fmt3(w); c.title=`W[${j+1}][${k+1}] = ${fmt(w)}  (unit ${j+1} ← prev ${k+1})`;
+      if(selWeight&&selWeight.l===l&&selWeight.j===j&&selWeight.k===k) c.classList.add('sel');
+      c.onclick=()=>{ selWeight={l,j,k}; renderRigorous(); };
+      heat.appendChild(c);
+    }));
+    card.appendChild(document.createTextNode('weights (click a cell):'));
+    card.appendChild(heat);
+    // biases
+    const be=document.createElement('div'); be.style.margin='6px 0';
+    be.innerHTML='<span style="font-size:12px;color:var(--muted)">biases b: </span>';
+    Lr.b.forEach((b,j)=>{ const inp=document.createElement('input'); inp.className='numf'; inp.value=b;
+      inp.style.width='70px'; inp.onchange=()=>{ const v=parseFloat(inp.value); if(!Number.isNaN(v)){Lr.b[j]=v; editChanged();} };
+      be.appendChild(inp); });
+    card.appendChild(be);
+    // z and a strips
+    const aMax=actMax(fwd);
+    const zStrip=document.createElement('div'); zStrip.className='vecstrip';
+    fwd.zs[l].forEach(z=>{ const d=document.createElement('div'); d.className='vbar num';
+      d.style.background=valColor(z,Math.max(1,...fwd.zs[l].map(Math.abs))); d.style.color=txtOn(z,Math.max(1,...fwd.zs[l].map(Math.abs)));
+      d.textContent=fmt3(z); d.title='z'; zStrip.appendChild(d); });
+    const aStrip=document.createElement('div'); aStrip.className='vecstrip';
+    fwd.as[l+1].forEach(a=>{ const d=document.createElement('div'); d.className='vbar num';
+      d.style.background=valColor(a,aMax); d.style.color=txtOn(a,aMax); d.textContent=fmt3(a); d.title='a=φ(z)'; aStrip.appendChild(d); });
+    const lab=document.createElement('div'); lab.style.fontSize='12px'; lab.style.color='var(--muted)';
+    lab.innerHTML='net z:'; card.appendChild(lab); card.appendChild(zStrip);
+    const lab2=document.createElement('div'); lab2.style.fontSize='12px'; lab2.style.color='var(--muted)';
+    lab2.innerHTML='activation a:'; card.appendChild(lab2); card.appendChild(aStrip);
+    grid.appendChild(card);
+  });
+}
+
+function renderOutputs(){
+  const fwd=Sim.cache.fwd, y=Sim.base.y;
+  const ro=$('rOut'); ro.innerHTML='';
+  fwd.out.forEach((o,i)=>{
+    const r=document.createElement('div'); r.className='row';
+    const e = Sim.base.loss==='mse' ? 0.5*(y[i]-o)*(y[i]-o) : -y[i]*Math.log(Math.max(o,1e-12));
+    r.innerHTML=`<span>out o${i+1} = <span class="num">${fmt(o)}</span> (target ${y[i]})</span><span class="num">Eₒ${i+1} = ${fmt(e)}</span>`;
+    ro.appendChild(r);
+  });
+  const r=document.createElement('div'); r.className='row'; r.style.fontWeight='700';
+  r.innerHTML=`<span>E_total</span><span class="num">${fmt(Sim.cache.loss)}</span>`; ro.appendChild(r);
+}
+
+function renderChain(){
+  const box=$('chainBox');
+  if(!selWeight){ box.innerHTML='<b>Click any weight cell above</b> to see its full chain-rule gradient and the <span class="num">w − η·∂L/∂w</span> update.'; return; }
+  const {l,j,k}=selWeight;
+  const f=weightFactors(Sim.base, Sim.cache.fwd, Sim.cache.grads, l,j,k);
+  const w=Sim.base.layers[l].W[j][k];
+  const eta=Sim.base.eta;
+  const wNew=w-eta*f.grad;
+  const isOut = l===Sim.base.layers.length-1;
+  const wname=`W<sup>(${l+1})</sup><sub>${j+1}${k+1}</sub>`;
+  let factorsHTML;
+  if(f.dEda!==null){
+    factorsHTML=`
+      <div class="factors">
+        <span class="chip">∂E/∂a = ${fmt(f.dEda)}</span><span>×</span>
+        <span class="chip">∂a/∂net = φ'(z) = ${fmt(f.phiP)}</span><span>×</span>
+        <span class="chip">∂net/∂w = a_prev = ${fmt(f.aPrev)}</span><span>=</span>
+        <span class="chip res">∂E/∂w = ${fmt(f.grad)}</span>
+      </div>`;
+  } else { // ce simplification — show δ directly
+    factorsHTML=`
+      <div class="factors">
+        <span class="chip">δ = (ŷ − y) = ${fmt(f.delta)}</span><span>×</span>
+        <span class="chip">∂net/∂w = a_prev = ${fmt(f.aPrev)}</span><span>=</span>
+        <span class="chip res">∂E/∂w = ${fmt(f.grad)}</span>
+      </div>`;
+  }
+  box.innerHTML=`
+    <div class="eq"><b>Selected weight ${wname}</b> &nbsp; current value = <span class="num">${fmt(w)}</span>
+       &nbsp;(${isOut?'output':'hidden'} layer, unit ${j+1} ← prev unit ${k+1})</div>
+    <div class="eq">Chain rule: &nbsp; ∂E/∂w = (∂E/∂a)(∂a/∂net)(∂net/∂w)</div>
+    ${factorsHTML}
+    <div class="eq" style="margin-top:10px">Gradient-descent update &nbsp;(η = ${fmt(eta,3)}):</div>
+    <div class="factors">
+      <span class="chip">w − η·∂E/∂w = ${fmt(w)} − ${fmt(eta,3)}·${fmt(f.grad)}</span>
+      <span>=</span><span class="chip res">w⁺ = ${fmt(wNew)}</span>
+    </div>`;
+}
+
+function renderConventions(){
+  $('conv').innerHTML=`<b>Conventions used:</b> weights $W^{(\\ell)}\\in\\mathbb{R}^{m\\times n}$,
+   forward $z=Wa+b,\\; a=\\varphi(z)$; MSE includes the $\\tfrac12$ factor
+   $L=\\tfrac12\\sum (y-\\hat y)^2$; cross-entropy paired with softmax/sigmoid output
+   (output gradient simplifies to $\\hat y - y$). Backprop:
+   $\\delta^{(L)}=\\nabla_a L\\odot\\varphi'(z)$, hidden
+   $\\delta^{(\\ell)}=(W^{(\\ell+1)\\top}\\delta^{(\\ell+1)})\\odot\\varphi'(z)$,
+   $\\partial L/\\partial W=\\delta\\,(a^{(\\ell-1)})^\\top$.
+   <b>Biases are held fixed by default</b> (matching the reference); toggle to update them.
+   New units initialised with small random weights (Xavier-style).
+   ${ (window.__katexFailed||window.__katexCSSFailed)?'<br><i>(KaTeX unavailable — showing plain math.)</i>':''}`;
+}
+
+/* ----- rigorous controls ----- */
+function editChanged(){ selWeight=null /*indices may change*/; selWeight=selWeight; Sim.iter=0; Sim.phase=0; Sim.lossHist=[]; Sim.seedSnapshot=clone(Sim.base); Sim.recompute(); renderRigorous(); }
+$('rStep').onclick=()=>{ // one full epoch
+  Sim.lossHist.push({iter:Sim.iter, loss:Sim.cache.loss});
+  Sim.base=Sim.cache.next; Sim.iter++; Sim.phase=0; Sim.recompute(); renderRigorous();
+};
+$('rReset').onclick=()=>{ Sim.reset(true); Sim.seedSnapshot=clone(Sim.base); renderRigorous(); };
+$('rAct').onchange=()=>{ const v=$('rAct').value; Sim.base.layers.forEach((L,i)=>{ L.act=v; });
+  // keep output as softmax only if ce+multiclass chosen? keep simple: output uses same act, except ce keeps it
+  editChanged(); };
+$('rLoss').onchange=()=>{ Sim.base.loss=$('rLoss').value; editChanged(); };
+$('rEta').onchange=()=>{ const v=parseFloat($('rEta').value); if(!Number.isNaN(v)){ Sim.base.eta=v; editChanged(); } };
+$('rUpdB').onchange=()=>{ Sim.base.updateBiases=$('rUpdB').checked; editChanged(); };
+
+/* ----- architecture editing ----- */
+function rand(){ return (Math.random()*2-1)*0.5; }
+function changeUnits(layerIdx, delta){
+  // layerIdx indexes sizes[]: 0=input,...; only hidden allowed
+  const L=Sim.base.layers;
+  const li=layerIdx-1; // layer producing sizes[layerIdx]
+  if(li<0||li>=L.length-1) return; // must be a hidden layer (not output)
+  const cur=L[li].W.length;
+  if(delta>0){
+    L[li].W.push(Array.from({length:L[li].W[0].length},rand)); L[li].b.push(rand());
+    L[li+1].W.forEach(row=>row.push(rand())); // next layer gains a column
+  } else if(cur>1){
+    L[li].W.pop(); L[li].b.pop();
+    L[li+1].W.forEach(row=>row.pop());
+  }
+  editChanged();
+}
+function addLayer(){
+  const L=Sim.base.layers; const outIdx=L.length-1;
+  const n=L[outIdx].W[0].length; // current input width to output layer
+  const newLayer={W:Array.from({length:n},()=>Array.from({length:n},rand)), b:Array.from({length:n},rand), act:$('rAct').value};
+  L.splice(outIdx,0,newLayer);
+  editChanged();
+}
+function removeLayer(sizesIdx){
+  const L=Sim.base.layers; const li=sizesIdx-1;
+  if(L.length<=1) return; // need at least output
+  if(li<0||li>=L.length-1) return;
+  const removedN=L[li].W.length, prevN=L[li].W[0].length;
+  L.splice(li,1);
+  // reconnect: layer now at li must accept prevN inputs
+  L[li].W = L[li].W.map(()=>Array.from({length:prevN},rand));
+  editChanged();
+}
+
+/* ================= init ================= */
+window.addEventListener('resize', ()=>{ if($('viewIntuition').classList.contains('active')) drawNet(); });
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>{ drawNet(); });
+window.addEventListener('load', ()=>{ renderMath(); drawNet(); });
+selectTab('intuition');
+</script>
+</body>
+</html>

@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep / Stacked RNN Visualizer — layers stack up, time flows right</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
+      onerror="window.__katexCSSFailed=true">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"
+        onerror="window.__katexFailed=true"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onerror="window.__katexFailed=true"></script>
+
+<style>
+:root{
+  --bg:#f7f8fa; --panel:#ffffff; --ink:#1c2230; --muted:#6b7480; --line:#e2e6ec;
+  --pos:#2b7bd6; --neg:#e08a2b; --grad:#d63b3b; --accent:#3a6df0; --good:#1f9d57;
+  --vert:#7c3aed;     /* vertical (layer→layer) arrows */
+  --horiz:#0d9488;    /* horizontal (time→time) arrows */
+  --radius:12px;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box} html,body{margin:0;padding:0}
+body{background:var(--bg); color:var(--ink); line-height:1.45;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased;}
+.num{font-family:var(--mono); font-variant-numeric:tabular-nums}
+header{padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel);
+  display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;}
+header h1{font-size:16px; margin:0; font-weight:650}
+header .sub{color:var(--muted); font-size:12.5px}
+.tabs{display:flex; gap:6px; margin-left:auto}
+.tab{border:1px solid var(--line); background:#fff; color:var(--ink); padding:7px 16px; border-radius:999px;
+  cursor:pointer; font-size:13.5px; font-weight:550;}
+.tab[aria-selected="true"]{background:var(--accent); color:#fff; border-color:var(--accent)}
+.tab:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+main{padding:18px; max-width:1280px; margin:0 auto}
+.view{display:none} .view.active{display:block}
+.panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px}
+.grid2{display:grid; grid-template-columns:1fr 340px; gap:16px}
+@media(max-width:900px){ .grid2{grid-template-columns:1fr} }
+.controls{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px}
+button.ctrl{border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px;
+  padding:7px 12px; font-size:13px; cursor:pointer; font-weight:550;}
+button.ctrl:hover{border-color:var(--accent)}
+button.ctrl:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button.ctrl.primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+.controls label{font-size:12.5px; color:var(--muted); display:flex; gap:6px; align-items:center}
+select.sel{border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; background:#fff}
+input[type=range]{accent-color:var(--accent)}
+.phasebadge{font-size:12px; color:var(--muted)} .phasebadge b{color:var(--ink)}
+.netwrap{position:relative; width:100%; overflow-x:auto}
+svg.net{width:100%; height:auto; display:block; min-width:520px}
+.tip{position:absolute; pointer-events:none; z-index:5; background:#10141c; color:#fff; padding:7px 9px;
+  border-radius:8px; font-size:12px; box-shadow:0 6px 18px rgba(0,0,0,.18); max-width:240px; opacity:0; transition:opacity .12s;}
+.tip.show{opacity:1} .tip .num{color:#9ad}
+.legend{display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px}
+.swatch{display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:4px}
+.arrowkey{display:inline-block; width:18px; height:0; border-top:3px solid; vertical-align:3px; margin-right:4px}
+.readout{font-size:13px}
+.readout .row{display:flex; justify-content:space-between; gap:10px; padding:3px 0; border-bottom:1px dashed var(--line)}
+.readout .row:last-child{border-bottom:none}
+input.numf{width:62px; font-family:var(--mono); font-variant-numeric:tabular-nums; border:1px solid var(--line);
+  border-radius:6px; padding:4px 6px; font-size:12px;}
+input.numf:focus-visible{outline:2px solid var(--accent)}
+table.seq{border-collapse:collapse; font-size:13px} table.seq td{padding:3px 6px}
+table.seq td.lab{color:var(--muted); font-size:12px; white-space:nowrap}
+.layerCard{border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px}
+.layerCard h4{margin:0 0 6px; font-size:13px}
+.matlabel{font-size:11px; color:var(--muted); margin:4px 0 2px}
+.matgrid{display:inline-grid; gap:3px; margin-right:14px; vertical-align:top}
+.hgrid{border-collapse:separate; border-spacing:4px}
+.hcell{display:flex; gap:2px; align-items:center}
+.hsq{width:24px; height:20px; border-radius:4px; border:1px solid rgba(0,0,0,.08); font-size:9px; display:flex; align-items:center; justify-content:center; font-family:var(--mono)}
+.note{font-size:12px; color:var(--muted); background:#fbfbfd; border:1px dashed var(--line); border-radius:10px; padding:10px 12px; margin-top:12px}
+.note b{color:var(--ink)}
+h2.sec{font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px}
+.pill{display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:#eef2f7; color:var(--muted)}
+@media(prefers-reduced-motion:reduce){ *{transition:none !important; animation:none !important} }
+@media(max-width:520px){ main{padding:12px} }
+:root{--bg:#f3f6fb;--muted:#54647b;--line:#d8e1ee;--pos:#1561da;--neg:#ab5400;--grad:#c92e48;--accent:#195de2;--glow:#bddaff;--surface:#eef4ff}
+:root.dark{color-scheme:dark;--bg:#070f20;--panel:#0e1a30;--surface:#152641;--ink:#eef5ff;--muted:#afc1dc;--line:#293d5b;--pos:#65beff;--neg:#ffb555;--grad:#ff7089;--good:#53e3af;--glow:#194d92}
+header{padding:14px max(4vw,calc(50vw - 590px));gap:12px}
+header h1,.heading,.metric{display:flex;align-items:center;gap:10px}
+header h1{font-size:19px;letter-spacing:-.6px}
+main{max-width:1220px;padding:24px 20px}
+.heading,.metric{justify-content:space-between}
+.heading{margin-bottom:18px;flex-wrap:wrap}
+.heading h2{margin:3px 0 0;font-size:clamp(26px,3vw,36px);letter-spacing:-1.3px;line-height:1.15}
+small{font-size:11px;letter-spacing:1.5px;font-weight:750;color:var(--pos)}
+.phasebadge{font:13px var(--mono)}
+.panel{min-width:0;padding:22px;border-radius:18px;box-shadow:0 6px 24px #08183808;overflow:auto}
+.tab,button.ctrl,.miniBtn,select.sel,input.numf,.note,.chain,.chip,.chip.res,canvas.loss{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tab,button.ctrl{border-radius:9px;padding:10px 15px;font-size:14px}
+button:hover{filter:brightness(1.09)}
+#iPlay{min-width:100px}
+.board{display:flex;flex-direction:column;justify-content:center}
+
+.board{gap:16px;align-self:start}
+#viewIntuition .heading h2{font-size:clamp(24px,3vw,34px)}
+#viewIntuition small{text-transform:uppercase}
+
+.net line{pointer-events:none}
+@media(min-width:961px) and (max-height:890px){
+  header{padding-block:9px}
+  main{padding-top:12px}
+  .heading{margin-bottom:12px}
+  .board{padding:16px;gap:10px}
+  .config{padding-block:9px}
+}
+.grid2{grid-template-columns:minmax(0,1fr) 340px}
+.netwrap{background:radial-gradient(var(--line) .75px,transparent .9px) center/18px 18px;overflow-y:hidden}
+.net text,.net .pulse{pointer-events:none}
+.net rect[data-t]:focus-visible,.net rect[data-t]:hover{stroke-width:4;outline:0}
+.config,.controls{margin:0}
+.config{padding:14px 18px;margin-bottom:14px;gap:20px}
+.config label{font-size:14px}
+.config b{color:var(--ink)}
+
+
+#iPlay{min-width:100px}
+.board .controls{border-top:1px solid var(--line);padding-top:16px}
+.board label{margin-left:auto}
+.board input{width:100px}
+
+
+#seek{width:100%;margin:0;cursor:pointer}
+aside h2{margin:5px 0;font-size:22px;letter-spacing:-.6px}
+aside p{font-size:14px;color:var(--muted);margin:6px 0 14px;min-height:61px}
+#detail{white-space:pre-line;font:14px/1.65 var(--mono);border-radius:10px;background:var(--surface);padding:12px;color:var(--pos);margin-bottom:20px}
+canvas.plot{background:var(--surface);height:auto;display:block}
+
+
+
+#viewRigorous .panel{overflow:auto;min-width:0}
+@media(max-width:960px){.grid2{grid-template-columns:minmax(0,1fr)}.config{gap:10px}.board label{margin-left:0}canvas.plot{max-width:430px}}
+@media(max-width:600px){header{padding:10px 14px}.tabs{order:3;width:100%}.tab{flex:1}#theme{margin-left:auto}main{padding:16px 10px}.panel{padding:12px}.board button.ctrl{padding:9px 7px;font-size:13px}#iPlay{min-width:73px}.board .controls{gap:6px;justify-content:center}.config input{width:95px}.config label{font-size:13px}.heading{gap:6px}.board{gap:10px}}
+
+
+:root{--vert:#1463d6;--horiz:#ae5200;--l1:#007968;--l2:#7042ca;--l3:#bd3858;--l4:#1463d6}
+:root.dark{--vert:#5fcaff;--horiz:#ffb857;--l1:#48e3bd;--l2:#bf9aff;--l3:#ff87a4;--l4:#86c1ff}
+svg.net{min-width:0}
+.config{gap:12px}
+.config button[aria-pressed=true]{color:var(--pos);border-color:var(--pos)}
+.config input{width:95px}
+select.sel{padding:8px;font-size:14px;border-radius:8px;border:1px solid var(--line)}
+.legend{display:flex;justify-content:center;gap:18px;font-weight:650;margin:0}
+.up{color:var(--vert)}.right{color:var(--horiz)}
+#iCellInfo .row{gap:5px;padding:7px 0;flex-wrap:wrap}
+#iCellInfo .num{margin-left:auto}
+#detail{margin:14px 0;font-size:13px;line-height:1.65}
+#series{gap:12px;margin-top:8px}
+#viewRigorous .grid2>div{min-width:0}
+.pill,canvas.plot{background:var(--surface)}
+canvas.plot{width:100%;border-radius:10px}
+#viewIntuition .note{font-size:14px;line-height:1.6}
+.hsq{width:auto;min-width:26px;padding:0 4px}
+@media(max-width:600px){.config{gap:7px}.config input{width:78px}.config button.ctrl{font-size:12px;padding:8px}.legend{gap:10px;font-size:11px}.board{padding:10px}.heading h2{font-size:24px}}
+@media(min-width:961px){
+  .board{padding:16px;gap:12px}
+  .netwrap svg.net{max-height:clamp(315px,49vh,485px)}
+  .config{margin-bottom:14px}
+  aside.panel{padding:18px}
+  aside p{min-height:0;margin-bottom:9px}
+  #detail{margin:10px 0}
+}
+@media(min-width:961px) and (max-height:800px){
+  main{padding-top:10px}.heading{margin-bottom:10px}.config{padding:8px 14px}
+  .board .controls{padding-top:10px}.board{gap:9px}.panel.controls{margin-bottom:10px}
+}
+.labHome{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}.labHome:hover{color:var(--pos)}
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="index.html" class="labHome" aria-label="Deep Learning Lab home"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24L16 6L27 24Z" stroke="currentColor" stroke-width="2" fill="none"/><g fill="var(--pos)"><circle cx="5" cy="24" r="4"/><circle cx="16" cy="6" r="4"/><circle cx="27" cy="24" r="4"/></g></svg>Deep Learning Lab</a></h1>
+  <div class="tabs" role="tablist" aria-label="View mode">
+    <button class="tab" id="tabIntuition" role="tab" aria-selected="true" aria-controls="viewIntuition">Intuition</button>
+    <button class="tab" id="tabRigorous"  role="tab" aria-selected="false" aria-controls="viewRigorous">Rigorous</button>
+  </div>
+  <button class="ctrl" id="theme" aria-label="Switch color theme"></button>
+</header>
+
+<main>
+  <!-- ============ INTUITION ============ -->
+  <section class="view active" id="viewIntuition" role="tabpanel" aria-labelledby="tabIntuition">
+    <div class="heading">
+      <div><small>Deep RNN &nbsp; / &nbsp; Stacked recurrent network</small><h2>Information flow across layers</h2></div>
+      <b id="iPhase" class="phasebadge"></b>
+    </div>
+    <div class="panel controls config">
+      <button class="ctrl" id="seed" aria-pressed="true">Two layers</button>
+      <button class="ctrl" id="pulse" aria-pressed="false">Single pulse</button>
+      <button class="ctrl" id="wave" aria-pressed="false">Alternating inputs</button>
+      <label>Cell <select id="iCell" class="sel"><option value="rnn">RNN</option><option value="lstm">LSTM</option><option value="gru">GRU</option></select></label>
+      <label>Layers <input type="range" id="iL" min="1" max="4" value="2"> <b id="iLval" class="num">2</b></label>
+      <label>Time steps <input type="range" id="iT" min="2" max="6" value="2"> <b id="iTval" class="num">2</b></label>
+    </div>
+    <div class="grid2">
+      <div class="panel board">
+        <div class="legend">
+          <span class="up">↑ &nbsp; Layer input</span><span class="right">→ &nbsp; Memory over time</span>
+        </div>
+        <div class="netwrap" id="netwrap">
+          <svg class="net" id="netsvg" aria-label="Layer by time grid. Select a cell to see its calculation."></svg>
+        </div>
+        <div class="controls">
+          <button class="ctrl primary" id="iPlay">▶ Play</button>
+          <button class="ctrl" id="iBack">← Back</button>
+          <button class="ctrl" id="iStep">Step →</button>
+          <button class="ctrl" id="iReset">↺ Reset</button>
+          <label>Speed <input type="range" id="iSpeed" min="200" max="1200" value="400" step="50"></label>
+        </div>
+        <input id="seek" type="range" min="0" value="0" aria-label="Animation step">
+      </div>
+      <aside class="panel">
+        <small id="counter"></small><h2 id="action"></h2>
+        <p id="explain"></p>
+        <div class="readout" id="iCellInfo"></div><div id="detail"></div>
+        <h2 class="sec" id="plotLabel">Hidden states over time</h2>
+        <canvas class="plot" id="trace" width="600" height="250"></canvas>
+        <div class="legend" id="series"></div>
+      </aside>
+    </div>
+    <div class="note"><b>Follow one cell.</b> Select any box to trace its two inputs. Each row reuses one set of weights at every time step. Other layers have their own weights. Open <b>Rigorous</b> to edit them or change the input sequence.</div>
+  </section>
+
+  <!-- ============ RIGOROUS ============ -->
+  <section class="view" id="viewRigorous" role="tabpanel" aria-labelledby="tabRigorous">
+    <div class="controls">
+      <label>cell
+        <select class="sel" id="rCell"><option value="rnn">vanilla RNN</option><option value="lstm">LSTM</option><option value="gru">GRU</option></select>
+      </label>
+      <label>layers <input type="range" id="rL" min="1" max="4" value="2" step="1"> <b id="rLval" class="num">2</b></label>
+      <label>hidden H <input type="range" id="rH" min="1" max="3" value="1" step="1"> <b id="rHval" class="num">1</b></label>
+      <label>time T <input type="range" id="rT" min="2" max="6" value="2" step="1"> <b id="rTval" class="num">2</b></label>
+      <button class="ctrl" id="rReset">⟲ Reset to seed</button>
+      <span class="pill" id="paramCount">params: —</span>
+    </div>
+    <div class="grid2">
+      <div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Hidden states h<sub>t</sub><sup>(ℓ)</sup> across the grid</h2>
+          <div id="gridReadout"></div>
+        </div>
+        <div class="panel">
+          <h2 class="sec">Input sequence</h2>
+          <div id="seqEditor"></div>
+        </div>
+      </div>
+      <div>
+        <div class="panel">
+          <h2 class="sec">Per-layer weights (independent)</h2>
+          <div id="weightEditor"></div>
+        </div>
+      </div>
+    </div>
+    <div class="note" id="conv"></div>
+  </section>
+</main>
+
+<script>
+/* ================================================================
+   STACKED-RNN ENGINE (cell ∈ {rnn,lstm,gru}; general layers L, hidden H)
+   exposed on window.__deep.  h_t^(0)=x_t; layer ℓ input = h_t^(ℓ-1),
+   recurrent state = layer's own h_{t-1}^(ℓ) (and C for LSTM). h_0^(ℓ)=0.
+   ================================================================ */
+const clone = o => JSON.parse(JSON.stringify(o));
+const zeros = n => Array(n).fill(0);
+const fillM = (r,c,fn) => Array.from({length:r},(_,i)=>Array.from({length:c},(_,j)=>fn(i,j)));
+const sig = x => 1/(1+Math.exp(-x));
+const matVec = (M,v) => M.map(row => row.reduce((s,m,j)=>s+m*v[j],0));
+const vadd = (a,b) => a.map((x,i)=>x+b[i]);
+
+const CELL_MATS = {
+  rnn:  [['Wxh','mat'],['Whh','mat'],['bh','vec']],
+  lstm: [['Wf','mat'],['Wi','mat'],['WC','mat'],['Wo','mat'],['bf','vec'],['bi','vec'],['bC','vec'],['bo','vec']],
+  gru:  [['Wz','mat'],['Wr','mat'],['Wh','mat'],['bz','vec'],['br','vec'],['bh','vec']],
+};
+const CELL_PARAMS = { rnn:1, lstm:4, gru:3 };   // weight-matrix sets (for param count)
+
+function defaultLayer(cell, H, inDim, ell){
+  if(cell==='rnn'){
+    return { Wxh: fillM(H,inDim, ()=> ell===1?0.5:1.0),
+             Whh: fillM(H,H,(i,j)=> i===j?0.3:0), bh: zeros(H) };
+  }
+  if(cell==='lstm'){
+    const z = ()=> fillM(H,H+inDim, ()=>0);
+    return { Wf:z(), Wi:z(), WC: fillM(H,H+inDim,(i,j)=> j===H+(i%inDim)?1:0), Wo:z(),
+             bf:zeros(H), bi:zeros(H), bC:zeros(H), bo:zeros(H) };
+  }
+  // gru
+  const z = ()=> fillM(H,H+inDim, ()=>0);
+  return { Wz:z(), Wr:z(), Wh: fillM(H,H+inDim,(i,j)=> (j===i || j===H+(i%inDim))?1:0),
+           bz:zeros(H), br:zeros(H), bh:zeros(H) };
+}
+
+// one cell step → {h, C?}
+function cellForward(cell, p, inp, prevH, prevC){
+  if(cell==='rnn'){
+    const z = vadd(vadd(matVec(p.Wxh,inp), matVec(p.Whh,prevH)), p.bh);
+    return { h: z.map(Math.tanh) };
+  }
+  if(cell==='lstm'){
+    const cat = prevH.concat(inp);
+    const f=vadd(matVec(p.Wf,cat),p.bf).map(sig);
+    const i=vadd(matVec(p.Wi,cat),p.bi).map(sig);
+    const Ctil=vadd(matVec(p.WC,cat),p.bC).map(Math.tanh);
+    const o=vadd(matVec(p.Wo,cat),p.bo).map(sig);
+    const C=f.map((ff,k)=> ff*prevC[k]+i[k]*Ctil[k]);
+    return { h: o.map((oo,k)=> oo*Math.tanh(C[k])), C };
+  }
+  // gru
+  const cat1=prevH.concat(inp);
+  const z=vadd(matVec(p.Wz,cat1),p.bz).map(sig);
+  const r=vadd(matVec(p.Wr,cat1),p.br).map(sig);
+  const hr=r.map((rr,k)=>rr*prevH[k]);
+  const cat2=hr.concat(inp);
+  const ht=vadd(matVec(p.Wh,cat2),p.bh).map(Math.tanh);
+  return { h: z.map((zz,k)=> (1-zz)*ht[k]+zz*prevH[k]) };
+}
+
+function inDimOf(m, ell){ return ell===1 ? m.d : m.H; }
+
+function forward(m){
+  const T=m.X.length, L=m.L, H=m.H, cell=m.cell;
+  // grid[ell][t]; ell 0..L (0 = input row), t 0..T
+  const grid=[], Cg=[];
+  for(let ell=0; ell<=L; ell++){ grid[ell]=[]; Cg[ell]=[]; }
+  for(let t=0;t<=T;t++){ grid[0][t] = t===0 ? zeros(m.d) : m.X[t-1].slice(); }
+  for(let ell=1; ell<=L; ell++){ grid[ell][0]=zeros(H); Cg[ell][0]=zeros(H); }
+  for(let t=1;t<=T;t++){
+    for(let ell=1; ell<=L; ell++){
+      const inp = grid[ell-1][t];
+      const out = cellForward(cell, m.layers[ell-1], inp, grid[ell][t-1], Cg[ell][t-1]);
+      grid[ell][t]=out.h; Cg[ell][t]= out.C || zeros(H);
+    }
+  }
+  return { grid, Cg, T, L, H, cell };
+}
+
+function paramCount(m){
+  let n=0;
+  for(let ell=1; ell<=m.L; ell++){
+    const inDim=inDimOf(m,ell), H=m.H;
+    n += CELL_PARAMS[m.cell]*(H*(H+inDim)+H);     // rnn: 1·(H·(H+inDim)+H) ... wait rnn input is inDim only
+  }
+  return n;
+}
+
+function makeModel(cell, L, H, d, T){
+  const layers=[];
+  for(let ell=1; ell<=L; ell++) layers.push(defaultLayer(cell, H, ell===1?d:H, ell));
+  const X = Array.from({length:T},()=> Array.from({length:d},()=>1));
+  return { cell, L, H, d, layers, X };
+}
+
+window.__deep = { forward, cellForward, defaultLayer, makeModel, paramCount, inDimOf, CELL_MATS, clone };
+
+/* ================================================================
+   SEED (2-layer vanilla RNN, single unit; reproduces the 2-step oracle)
+   Wxh1=0.5, Wxh2=1.0, Whh=0.3 (both layers), b=0, x=[1,1].
+   ================================================================ */
+function seedModel(){ return makeModel('rnn', 2, 1, 1, 2); }
+
+/* ================ SIM / TRANSPORT ================
+   Step granularity = one grid cell, time-major fill order:
+   for t=1..T { for ell=1..L }.  pos 0 = initial.
+   ================================================================ */
+const Sim = {
+  base: seedModel(), pos:0, cache:null,
+  T(){ return this.base.X.length; }, L(){ return this.base.L; },
+  maxPos(){ return this.T()*this.L(); },
+  recompute(){ this.cache = forward(this.base); },
+  reset(full){ if(full) this.base=seedModel(); this.pos=0; this.recompute(); },
+  step(){ if(this.pos<this.maxPos()) this.pos++; },
+  back(){ if(this.pos>0) this.pos--; },
+  cellAt(pos){ const i=pos-1, L=this.L(); return { t: Math.floor(i/L)+1, ell:(i%L)+1 }; },
+  revealed(t,ell){ const L=this.L(); const order=(t-1)*L+ell; return order<=this.pos; },
+  phaseLabel(){ if(this.pos===0) return 'initial'; const {t,ell}=this.cellAt(this.pos); return `layer ${ell}, t=${t}`; },
+};
+Sim.recompute(); window.__sim=Sim;
+
+/* ================ RENDER ================ */
+const $ = id => document.getElementById(id);
+const fmt = (n,d=6) => (n===null||n===undefined||Number.isNaN(n))?'—'
+  : (!isFinite(n)?(n>0?'∞':'−∞'):(Math.abs(n)>=1e4?n.toExponential(2):n.toFixed(d)));
+function valColor(v,max){ const t=Math.max(-1,Math.min(1,v/(max||1)));
+  if(t>=0){ const r=Math.round(255+(43-255)*t),g=Math.round(255+(123-255)*t),b=Math.round(255+(214-255)*t); return `rgb(${r},${g},${b})`; }
+  const a=-t; const r=Math.round(255+(224-255)*a),g=Math.round(255+(138-255)*a),b=Math.round(255+(43-255)*a); return `rgb(${r},${g},${b})`; }
+function layerColor(ell){return 'var(--l'+ell+')'}
+function renderMath(){ if(window.renderMathInElement && !window.__katexFailed){
+  try{ renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});}catch(e){} } }
+function selectTab(w){ const intu=w==='intuition';
+  $('tabIntuition').setAttribute('aria-selected',intu); $('tabRigorous').setAttribute('aria-selected',!intu);
+  $('viewIntuition').classList.toggle('active',intu); $('viewRigorous').classList.toggle('active',!intu);
+  if(intu) drawIntuition(); else {setPlaying(false);remaining=0;renderRigorous()} }
+$('tabIntuition').onclick=()=>selectTab('intuition');
+$('tabRigorous').onclick=()=>selectTab('rigorous');
+
+/* ---------------- INTUITION grid SVG ---------------- */
+const SVGNS='http://www.w3.org/2000/svg';
+function mk(t,a){ const e=document.createElementNS(SVGNS,t); for(const k in a) e.setAttribute(k,a[k]); return e; }
+
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const duration=()=>2*(1400-Number($('iSpeed').value));
+const color=k=>'var(--'+k+')';
+const paint=k=>getComputedStyle(document.documentElement).getPropertyValue('--'+k).trim();
+
+function drawIntuition(){
+  const svg=$('netsvg'),{T,L,H,grid,cell}=Sim.cache;
+  const p=Sim.pos, {t:time,ell:layer}=Sim.cellAt(p||1);
+  $('iL').value=$('iLval').textContent=L;
+  $('iT').value=$('iTval').textContent=T;
+  $('iCell').value=cell;
+  $('seek').max=Sim.maxPos();$('seek').value=p;
+  $('iPhase').textContent=cell.toUpperCase()+' · '+L+' × '+T+' grid';
+  const W=Math.max(600,100+T*134),dy=L===1?150:L===2?120:104;
+  const height=102+L*dy,cy=ell=>70+(L-ell)*dy,cx=t=>104+(t-.5)*(W-104)/T;
+  const width=Math.min(112,(W-104)/T-44),bottom=height-30;
+  svg.replaceChildren();svg.setAttribute('viewBox','0 0 '+W+' '+height);
+  svg.style.minWidth=(T>4?W*.65:0)+'px';
+  const add=(tag,attrs)=>svg.appendChild(mk(tag,attrs));
+  function label(x,y,value,fill='var(--ink)',size=14){
+    const node=add('text',{x,y,fill,'text-anchor':'middle','font-size':size,'font-weight':600});
+    node.textContent=value;
+  }
+  const defs=add('defs',{});
+  for(const c of ['vert','horiz']){
+    const tip=mk('marker',{id:c,markerUnits:'userSpaceOnUse',markerWidth:10,markerHeight:10,refX:9,refY:5,orient:'auto'});
+    tip.append(mk('path',{d:'M0 0 L10 5 L0 10 Z',fill:color(c)}));defs.append(tip);
+  }
+  const move=[];
+  function flow(x1,y1,x2,y2,key,active,shown){
+    const ink=color(key);
+    add('line',{x1,y1,x2,y2,stroke:ink,'stroke-width':active?3:2,opacity:active?1:shown?.68:.27,'marker-end':'url(#'+key+')'});
+    if(!active||reduced.matches)return;
+    move.push(()=>{
+      const dot=add('circle',{r:5.6,fill:ink,stroke:'white',opacity:0,class:'pulse '+key});
+      dot.style.filter='drop-shadow(0 0 5px '+ink+')';
+      const frames=[0,.12,.88,1].map(k=>({
+        transform:'translate('+(x1+(x2-x1)*k)+'px,'+(y1+(y2-y1)*k)+'px)',
+        opacity:k===0||k===1?0:1
+      }));
+      dot.animate(frames,{duration:duration()*.61,delay:key==='vert'?0:duration()*.14,easing:'ease-in-out'});
+    });
+  }
+  for(let ell=1;ell<=L;ell++){
+    const y=cy(ell),accent=layerColor(ell);
+    label(45,y-5,'Layer '+ell,accent,15);
+    label(45,y+15,'h₀ = 0',color('muted'),12);
+    for(let t=1;t<=T;t++){
+      const x=cx(t),index=(t-1)*L+ell,active=index===p,shown=index<=p;
+      const h=grid[ell][t];
+      flow(x,ell===1?bottom-19:cy(ell-1)-27,x,y+28,'vert',active,shown);
+      flow(t===1?86:cx(t-1)+width/2,y,x-width/2-1,y,'horiz',active,shown);
+      const box=add('rect',{x:x-width/2,y:y-27,width,height:54,rx:11,
+        fill:active?'color-mix(in srgb, '+accent+' 18%,var(--panel))':color(shown?'surface':'panel'),
+        stroke:accent,'stroke-opacity':shown?1:.46,'stroke-width':active?2.6:1.5,
+        'data-t':t,'data-layer':ell,tabindex:0,role:'button','aria-label':'Inspect layer '+ell+', time '+t});
+      box.style.cursor='pointer';
+      if(active){
+        box.style.filter='drop-shadow(0 0 6px color-mix(in srgb,'+accent+' 45%,transparent))';
+        if(!reduced.matches)box.animate([{opacity:.55},{opacity:1}],{delay:duration()*.55,duration:duration()*.28});
+      }
+      const tip=mk('title',{});tip.textContent='Layer '+ell+' · t = '+t+' · h = '+h.map(v=>fmt(v)).join(', ');box.append(tip);
+      box.onclick=()=>jump(index);
+      box.onkeydown=e=>{
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();jump(index);svg.querySelector('[data-t="'+t+'"][data-layer="'+ell+'"]').focus()}
+      };
+      label(x,y+(shown?-1:5),shown?fmt(h[0],4):'h'+t,shown?color('ink'):color('muted'),15);
+      if(shown){
+        const segment=(width-16)/H;
+        h.forEach((v,j)=>{
+          const center=x+(j-(H-1)/2)*segment;
+          for(const [length,stroke] of [[segment*.45,color('line')],[segment*.42*v,accent]]){
+            add('line',{x1:stroke===accent?center:center-length,x2:center+length,y1:y+13,y2:y+13,stroke,'stroke-width':5,'stroke-linecap':'round'});
+          }
+        });
+      }
+    }
+  }
+  label(45,bottom+5,'Input x',color('muted'));
+  for(let t=1;t<=T;t++){
+    const x=cx(t),active=p&&t===time;
+    label(x,20,'t = '+t,active?color('vert'):color('muted'));
+    add('rect',{x:x-width/2,y:bottom-18,width,height:36,rx:9,stroke:color(active?'vert':'line'),fill:color('surface')});
+    label(x,bottom+5,Number(grid[0][t][0].toPrecision(4)),color('vert'));
+  }
+  move.forEach(run=>run());
+  const wrap=$('netwrap');
+  if(wrap.scrollWidth>wrap.clientWidth)wrap.scrollLeft=!p?0:cx(time)*svg.clientWidth/W-wrap.clientWidth/2;
+  showCell(time,layer);drawChart();
+}
+function showCell(t,ell){
+  const {grid,Cg,cell,H}=Sim.cache;
+  const input=grid[ell-1][t],previous=grid[ell][t-1],out=grid[ell][t];
+  const weights=Sim.base.layers[ell-1];
+  $('counter').textContent=Sim.pos?'Cell '+Sim.pos+' of '+Sim.maxPos():'Preview · First cell';
+  $('action').textContent='Layer '+ell+' · Time '+t;
+  $('explain').textContent=(ell===1?'Read the current input. ':'Read layer '+(ell-1)+' at this same time step. ')+(t===1?'The initial hidden state is zero.':'Combine it with layer '+ell+'’s memory from time '+(t-1)+'.');
+  const info=$('iCellInfo');info.replaceChildren();
+  function row(name,values,c){
+    const r=document.createElement('div');r.className='row';
+    const key=document.createElement('span');key.style.color=color(c);key.textContent=name;
+    const value=document.createElement('span');value.className='num';value.textContent=values.map(v=>fmt(v,4)).join(', ');
+    r.append(key,value);info.append(r);
+  }
+  row('↑ From below',input,'vert');row('→ Previous h',previous,'horiz');
+  if(cell==='lstm'){row('Previous C',Cg[ell][t-1],'horiz');row('New C',Cg[ell][t],'l'+ell)}
+  row('New h',out,'l'+ell);
+  let detail='';
+  if(cell==='rnn'){
+    const v=matVec(weights.Wxh,input)[0],h=matVec(weights.Whh,previous)[0];
+    detail='Input term   '+fmt(v,5)+'\nMemory term  '+fmt(h,5)+'\nBias         '+fmt(weights.bh[0],5)+'\ntanh('+fmt(v+h+weights.bh[0],4)+') = '+fmt(out[0],5);
+  }else if(cell==='lstm'){
+    detail='C travels horizontally alongside h.\nOnly h passes to the next layer.';
+  }else{
+    const z=sig(matVec(weights.Wz,previous.concat(input))[0]+weights.bz[0]);
+    detail='Previous share   '+fmt(z*100,1)+'%\nCandidate share  '+fmt((1-z)*100,1)+'%';
+  }
+  $('detail').textContent=detail;
+  if(H>1)$('detail').textContent='Unit 1 · '+$('detail').textContent;
+  $('plotLabel').textContent=H>1?'First hidden unit by layer':'Hidden states over time';
+}
+function drawChart(){
+  const ctx=$('trace').getContext('2d'),{T,L,grid}=Sim.cache;
+  const x=t=>82+488*t/T,y=v=>111-84*v;
+  ctx.clearRect(0,0,600,250);ctx.font='21px system-ui';ctx.textAlign='center';
+  ctx.fillStyle=paint('muted');ctx.lineWidth=2;
+  for(const value of [-1,0,1]){
+    ctx.strokeStyle=paint(value?'line':'muted');ctx.beginPath();ctx.moveTo(82,y(value));ctx.lineTo(570,y(value));ctx.stroke();
+    ctx.fillText(value,43,y(value)+7);
+  }
+  for(let i=0;i<=T;i++)ctx.fillText('t'+i,x(i),232);
+  $('series').replaceChildren();
+  for(let ell=1;ell<=L;ell++){
+    const end=Math.floor((Sim.pos+L-ell)/L);
+    ctx.fillStyle=ctx.strokeStyle=paint('l'+ell);ctx.lineWidth=4;ctx.beginPath();
+    for(let t=0;t<=end;t++)ctx.lineTo(x(t),y(grid[ell][t][0]));
+    ctx.stroke();
+    for(let t=0;t<=end;t++){ctx.beginPath();ctx.arc(x(t),y(grid[ell][t][0]),t===end?8:5,0,7);ctx.fill()}
+    const item=document.createElement('span');item.style.color=layerColor(ell);item.textContent='Layer '+ell;$('series').append(item);
+  }
+}
+function markPreset(id){
+  for(const name of ['seed','wave','pulse'])$(name).setAttribute('aria-pressed',name===id);
+}
+for(const id of ['seed','wave','pulse'])$(id).onclick=()=>{
+  if(id==='seed')Sim.reset(true);
+  else{
+    const b=makeModel(Sim.base.cell,3,1,1,4);
+    b.X=(id==='pulse'?[1,0,0,0]:[1,-.8,.6,-.4]).map(v=>[v]);
+    Sim.base=b;Sim.reset(false);
+  }
+  markPreset(id);jump(0);
+};
+for(const [id,key] of [['iT','T'],['iL','L'],['iCell','cell']]){
+  $(id).oninput=()=>{markPreset(null);rebuild({[key]:key==='cell'?$(id).value:Number($(id).value)});jump(0)};
+}
+function theme(dark){
+  document.documentElement.classList.toggle('dark',dark);
+  $('theme').textContent=dark?'☀ Light':'☾ Dark';
+  const preference=dark?'dark':'light';
+  try{localStorage.setItem('lab-theme',preference);localStorage.setItem('deep-rnn-theme',preference)}catch{}
+  if(location.protocol==='file:')document.querySelector('.labHome').href='index.html?theme='+preference;
+  drawChart();
+}
+let initial=new URLSearchParams(location.search).get('theme');
+if(initial!=='dark'&&initial!=='light'){
+  try{initial=localStorage.getItem('lab-theme')||localStorage.getItem('deep-rnn-theme')}catch{}
+  initial=initial||'dark';
+}
+theme(initial==='dark');
+$('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
+let playTimer=null,remaining=0,deadline=0;
+function setPlaying(on){
+  const animations=$('netsvg').getAnimations({subtree:true});
+  if(playTimer){remaining=Math.max(0,deadline-performance.now());clearTimeout(playTimer);playTimer=null}
+  $('iPlay').textContent=on?'⏸ Pause':'▶ Play';
+  if(!on){animations.forEach(a=>a.pause());return}
+  function schedule(ms){deadline=performance.now()+ms;playTimer=setTimeout(tick,ms)}
+  function tick(){
+    if(Sim.pos===Sim.maxPos()){playTimer=null;remaining=0;setPlaying(false);return}
+    Sim.step();drawIntuition();lastDuration=duration();schedule(lastDuration);
+  }
+  if(remaining){animations.forEach(a=>a.play());schedule(remaining);remaining=0}
+  else{if(Sim.pos===Sim.maxPos())Sim.pos=0;tick()}
+}
+function jump(t){setPlaying(false);remaining=0;Sim.pos=Math.min(Sim.maxPos(),Math.max(0,t));drawIntuition()}
+$('seek').oninput=()=>jump(+$('seek').value);
+$('iPlay').onclick=()=>setPlaying(!playTimer);
+$('iStep').onclick=()=>jump(Sim.pos+1);
+$('iBack').onclick=()=>jump(Sim.pos-1);
+$('iReset').onclick=()=>jump(0);
+$('iSpeed').oninput=()=>{
+  if(!playTimer)return;
+  const fraction=(deadline-performance.now())/lastDuration;
+  setPlaying(false);
+  remaining=Math.max(1,duration()*fraction);
+  for(const a of $('netsvg').getAnimations({subtree:true}))a.playbackRate*=lastDuration/duration();
+  lastDuration=duration();setPlaying(true);
+};
+let lastDuration=duration();
+
+// rebuild grid preserving compatible structure; resets transport state
+function rebuild(opts){
+  markPreset(null);
+  const b=Sim.base; const cell=opts.cell||b.cell, L=opts.L||b.L, H=opts.H||b.H, d=b.d;
+  const T=opts.T||b.X.length;
+  Sim.base = makeModel(cell, L, H, d, T);
+  for(let i=0;i<Math.min(T,b.X.length);i++)Sim.base.X[i]=b.X[i].slice();
+  if(cell===b.cell && H===b.H){
+    for(let i=0;i<Math.min(L,b.L);i++)Sim.base.layers[i]=b.layers[i];
+  }
+  Sim.pos=0; Sim.recompute();
+}
+
+/* ---------------- RIGOROUS ---------------- */
+function renderRigorous(){
+  $('rCell').value=Sim.base.cell; $('rLval').textContent=Sim.base.L; $('rL').value=Sim.base.L;
+  $('rHval').textContent=Sim.base.H; $('rH').value=Sim.base.H; $('rTval').textContent=Sim.T(); $('rT').value=Sim.T();
+  $('paramCount').textContent=`${Sim.base.cell.toUpperCase()} params: ${paramCount(Sim.base)}`;
+  renderGridReadout(); renderSeqEditor(); renderWeightEditor(); renderConventions(); renderMath();
+}
+function renderGridReadout(){
+  const box=$('gridReadout'); box.innerHTML=''; const fwd=Sim.cache, T=Sim.T(), L=Sim.L(), H=Sim.base.H;
+  const allH=[]; for(let ell=1;ell<=L;ell++) for(let t=1;t<=T;t++) fwd.grid[ell][t].forEach(v=>allH.push(Math.abs(v)));
+  const hMax=Math.max(0.001,...allH);
+  const tbl=document.createElement('table'); tbl.className='hgrid';
+  // header
+  let head='<tr><td></td>'; for(let t=1;t<=T;t++) head+=`<td style="font-size:11px;color:var(--muted);text-align:center">t=${t}</td>`; head+='</tr>';
+  let body='';
+  for(let ell=L; ell>=1; ell--){
+    body+=`<tr><td style="font-size:11px;color:${layerColor(ell)};font-weight:600">L${ell}</td>`;
+    for(let t=1;t<=T;t++){
+      const vec=fwd.grid[ell][t];
+      let cell='<td><div class="hcell">';
+      vec.forEach(v=>{ cell+=`<span class="hsq" title="h=${fmt(v)}" style="background:${valColor(v,hMax)};color:${Math.abs(v/hMax)>0.6?'#fff':'#1c2230'}">${H<=1?fmt(v,2):''}</span>`; });
+      cell+='</div></td>'; body+=cell;
+    }
+    body+='</tr>';
+  }
+  // input row
+  body+=`<tr><td style="font-size:11px;color:var(--muted)">x</td>`;
+  for(let t=1;t<=T;t++){ body+=`<td><div class="hcell">`; Sim.base.X[t-1].forEach(v=>{ body+=`<span class="hsq" title="x=${fmt(v)}" style="background:var(--surface)">${fmt(v,2)}</span>`; }); body+='</div></td>'; }
+  body+='</tr>';
+  tbl.innerHTML=head+body; box.appendChild(tbl);
+}
+function renderSeqEditor(){
+  const box=$('seqEditor'); box.innerHTML='';
+  const t=document.createElement('table'); t.className='seq';
+  const d=Sim.base.d;
+  let rows='';
+  for(let k=0;k<d;k++){
+    let r=`<tr><td class="lab">x[${k}]</td>`;
+    for(let i=0;i<Sim.T();i++) r+=`<td><input class="numf" style="width:50px" data-i="${i}" data-k="${k}" value="${Sim.base.X[i][k]}"></td>`;
+    rows+=r+'</tr>';
+  }
+  let head='<tr><td class="lab">t</td>'; for(let i=0;i<Sim.T();i++) head+=`<td style="text-align:center;color:var(--muted);font-size:11px">${i+1}</td>`; head+='</tr>';
+  t.innerHTML=head+rows; box.appendChild(t);
+  box.querySelectorAll('input[data-i]').forEach(inp=> inp.onchange=()=>{ const v=parseFloat(inp.value); if(Number.isNaN(v))return;
+    Sim.base.X[+inp.dataset.i][+inp.dataset.k]=v; editChanged(); });
+}
+function renderWeightEditor(){
+  const box=$('weightEditor'); box.innerHTML='';
+  const cell=Sim.base.cell, H=Sim.base.H;
+  for(let ell=1; ell<=Sim.L(); ell++){
+    const card=document.createElement('div'); card.className='layerCard';
+    card.style.borderColor=layerColor(ell);
+    card.innerHTML=`<h4 style="color:${layerColor(ell)}">layer ${ell} <span style="font-weight:400;color:var(--muted);font-size:11px">(in=${inDimOf(Sim.base,ell)}, H=${H})</span></h4>`;
+    const p=Sim.base.layers[ell-1];
+    CELL_MATS[cell].forEach(([name,kind])=>{
+      const lab=document.createElement('div'); lab.className='matlabel'; lab.textContent=name; card.appendChild(lab);
+      if(kind==='mat'){
+        const M=p[name]; const g=document.createElement('div'); g.className='matgrid';
+        g.style.gridTemplateColumns=`repeat(${M[0].length}, 62px)`;
+        M.forEach((row,i)=> row.forEach((v,j)=>{
+          const inp=document.createElement('input'); inp.className='numf'; inp.value=v;
+          inp.onchange=()=>{ const nv=parseFloat(inp.value); if(!Number.isNaN(nv)){ M[i][j]=nv; editChanged(); } };
+          g.appendChild(inp);
+        }));
+        card.appendChild(g);
+      } else {
+        const v=p[name]; const g=document.createElement('div'); g.className='matgrid';
+        g.style.gridTemplateColumns=`repeat(${v.length}, 62px)`;
+        v.forEach((val,i)=>{ const inp=document.createElement('input'); inp.className='numf'; inp.value=val;
+          inp.onchange=()=>{ const nv=parseFloat(inp.value); if(!Number.isNaN(nv)){ v[i]=nv; editChanged(); } };
+          g.appendChild(inp); });
+        card.appendChild(g);
+      }
+    });
+    box.appendChild(card);
+  }
+}
+function renderConventions(){
+  $('conv').innerHTML=`<b>Conventions used:</b> $h_t^{(0)}=x_t$, $h_0^{(\\ell)}=0$. Each layer ℓ takes the layer
+   below at the <i>same</i> time as its input ($h_t^{(\\ell-1)}$, vertical) and its own previous state
+   ($h_{t-1}^{(\\ell)}$, horizontal). Cell = <b>${Sim.base.cell.toUpperCase()}</b>; weights are shared along
+   time but independent across layers. <b>Seed</b> (2-layer vanilla RNN, H=1):
+   $W_{xh}^{(1)}=0.5,\\,W_{xh}^{(2)}=1.0,\\,W_{hh}=0.3,\\,b=0,\\,x=[1,1]$ ⇒
+   $h_1^{(1)}=0.462117,\\,h_1^{(2)}=0.431808,\\,h_2^{(1)}=0.563970,\\,h_2^{(2)}=0.600233$.
+   ${(window.__katexFailed||window.__katexCSSFailed)?'<br><i>(KaTeX unavailable — showing plain math.)</i>':''}`;
+}
+function editChanged(){markPreset(null); Sim.pos=0; Sim.recompute(); renderRigorous(); }
+$('rCell').onchange=()=>{ rebuild({cell:$('rCell').value}); renderRigorous(); };
+$('rL').oninput=()=>{ rebuild({L:+$('rL').value}); renderRigorous(); };
+$('rH').oninput=()=>{ rebuild({H:+$('rH').value}); renderRigorous(); };
+$('rT').oninput=()=>{ rebuild({T:+$('rT').value}); renderRigorous(); };
+$('rReset').onclick=()=>{markPreset('seed'); Sim.reset(true); renderRigorous(); };
+
+/* ---------------- init ---------------- */
+window.addEventListener('load',renderMath);
+selectTab('intuition');
+</script>
+</body>
+</html>

@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bidirectional RNN Visualizer — past + future context</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
+      onerror="window.__katexCSSFailed=true">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"
+        onerror="window.__katexFailed=true"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onerror="window.__katexFailed=true"></script>
+
+<style>
+:root{
+  --bg:#f7f8fa; --panel:#ffffff; --ink:#1c2230; --muted:#6b7480; --line:#e2e6ec;
+  --pos:#2b7bd6; --neg:#e08a2b; --grad:#d63b3b; --accent:#3a6df0; --good:#1f9d57;
+  --fwd:#2b7bd6;     /* forward chain (→) */
+  --bwd:#16a34a;     /* backward chain (←) */
+  --comb:#7c3aed;    /* combined */
+  --radius:12px;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box} html,body{margin:0;padding:0}
+body{background:var(--bg); color:var(--ink); line-height:1.45;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased;}
+.num{font-family:var(--mono); font-variant-numeric:tabular-nums}
+header{padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel);
+  display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;}
+header h1{font-size:16px; margin:0; font-weight:650}
+header .sub{color:var(--muted); font-size:12.5px}
+.tabs{display:flex; gap:6px; margin-left:auto}
+.tab{border:1px solid var(--line); background:#fff; color:var(--ink); padding:7px 16px; border-radius:999px;
+  cursor:pointer; font-size:13.5px; font-weight:550;}
+.tab[aria-selected="true"]{background:var(--accent); color:#fff; border-color:var(--accent)}
+.tab:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+main{padding:18px; max-width:1280px; margin:0 auto}
+.view{display:none} .view.active{display:block}
+.panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px}
+.grid2{display:grid; grid-template-columns:1fr 340px; gap:16px}
+@media(max-width:900px){ .grid2{grid-template-columns:1fr} }
+.controls{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px}
+button.ctrl{border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px;
+  padding:7px 12px; font-size:13px; cursor:pointer; font-weight:550;}
+button.ctrl:hover{border-color:var(--accent)}
+button.ctrl:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button.ctrl.primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+.controls label{font-size:12.5px; color:var(--muted); display:flex; gap:6px; align-items:center}
+select.sel{border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; background:#fff}
+input[type=range]{accent-color:var(--accent)}
+.phasebadge{font-size:12px; color:var(--muted)} .phasebadge b{color:var(--ink)}
+.netwrap{position:relative; width:100%; overflow-x:auto}
+svg.net{width:100%; height:auto; display:block; min-width:520px}
+.tip{position:absolute; pointer-events:none; z-index:5; background:#10141c; color:#fff; padding:7px 9px;
+  border-radius:8px; font-size:12px; box-shadow:0 6px 18px rgba(0,0,0,.18); max-width:250px; opacity:0; transition:opacity .12s;}
+.tip.show{opacity:1} .tip .num{color:#9ad}
+.legend{display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px}
+.swatch{display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:4px}
+.readout{font-size:13px}
+.readout .row{display:flex; justify-content:space-between; gap:10px; padding:3px 0; border-bottom:1px dashed var(--line)}
+.readout .row:last-child{border-bottom:none}
+input.numf{width:62px; font-family:var(--mono); font-variant-numeric:tabular-nums; border:1px solid var(--line);
+  border-radius:6px; padding:4px 6px; font-size:12px;}
+input.numf:focus-visible{outline:2px solid var(--accent)}
+table.seq{border-collapse:collapse; font-size:13px} table.seq td{padding:3px 6px}
+table.seq td.lab{color:var(--muted); font-size:12px; white-space:nowrap}
+table.pos{border-collapse:separate; border-spacing:4px; font-size:12.5px}
+table.pos td{padding:2px 4px}
+.dirCard{border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px}
+.dirCard h4{margin:0 0 6px; font-size:13px}
+.matlabel{font-size:11px; color:var(--muted); margin:4px 0 2px}
+.matgrid{display:inline-grid; gap:3px; margin-right:14px; vertical-align:top}
+.note{font-size:12px; color:var(--muted); background:#fbfbfd; border:1px dashed var(--line); border-radius:10px; padding:10px 12px; margin-top:12px}
+.note b{color:var(--ink)}
+.teddy{background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px 12px; font-size:12.5px; margin-top:10px}
+.teddy b{color:#c2410c}
+.limit{background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:8px 12px; font-size:12px; margin-top:8px}
+.limit b{color:#b42318}
+h2.sec{font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px}
+.pill{display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:#eef2f7; color:var(--muted)}
+.chip{background:#eef2fb; border:1px solid #d8e0f5; border-radius:7px; padding:3px 8px; font-family:var(--mono); font-size:12px}
+@media(prefers-reduced-motion:reduce){ *{transition:none !important; animation:none !important} }
+@media(max-width:520px){ main{padding:12px} }
+:root{--bg:#f3f6fb;--muted:#54647b;--line:#d8e1ee;--pos:#1561da;--neg:#ab5400;--grad:#c92e48;--accent:#195de2;--glow:#bddaff;--surface:#eef4ff}
+:root.dark{color-scheme:dark;--bg:#070f20;--panel:#0e1a30;--surface:#152641;--ink:#eef5ff;--muted:#afc1dc;--line:#293d5b;--pos:#65beff;--neg:#ffb555;--grad:#ff7089;--good:#53e3af;--glow:#194d92}
+header{padding:14px max(4vw,calc(50vw - 590px));gap:12px}
+header h1,.heading,.metric{display:flex;align-items:center;gap:10px}
+header h1{font-size:19px;letter-spacing:-.6px}
+main{max-width:1220px;padding:24px 20px}
+.heading,.metric{justify-content:space-between}
+.heading{margin-bottom:18px;flex-wrap:wrap}
+.heading h2{margin:3px 0 0;font-size:clamp(26px,3vw,36px);letter-spacing:-1.3px;line-height:1.15}
+small{font-size:11px;letter-spacing:1.5px;font-weight:750;color:var(--pos)}
+.phasebadge{font:13px var(--mono)}
+.panel{min-width:0;padding:22px;border-radius:18px;box-shadow:0 6px 24px #08183808;overflow:auto}
+.tab,button.ctrl,.miniBtn,select.sel,input.numf,.note,.chain,.chip,.chip.res,canvas.loss{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tab,button.ctrl{border-radius:9px;padding:10px 15px;font-size:14px}
+button:hover{filter:brightness(1.09)}
+#iPlay{min-width:100px}
+.board{display:flex;flex-direction:column;justify-content:center}
+
+.board{gap:16px;align-self:start}
+#viewIntuition .heading h2{font-size:clamp(24px,3vw,34px)}
+#viewIntuition small{text-transform:uppercase}
+
+.net line{pointer-events:none}
+@media(min-width:961px) and (max-height:890px){
+  header{padding-block:9px}
+  main{padding-top:12px}
+  .heading{margin-bottom:12px}
+  .board{padding:16px;gap:10px}
+  .config{padding-block:9px}
+}
+.grid2{grid-template-columns:minmax(0,1fr) 340px}
+.netwrap{background:radial-gradient(var(--line) .75px,transparent .9px) center/18px 18px;overflow-y:hidden}
+.net text,.net .pulse{pointer-events:none}
+.net rect[data-t]:focus-visible,.net rect[data-t]:hover{stroke-width:4;outline:0}
+.config,.controls{margin:0}
+.config{padding:14px 18px;margin-bottom:14px;gap:20px}
+.config label{font-size:14px}
+.config b{color:var(--ink)}
+
+
+#iPlay{min-width:100px}
+.board .controls{border-top:1px solid var(--line);padding-top:16px}
+.board label{margin-left:auto}
+.board input{width:100px}
+
+
+#seek{width:100%;margin:0;cursor:pointer}
+aside h2{margin:5px 0;font-size:22px;letter-spacing:-.6px}
+aside p{font-size:14px;color:var(--muted);margin:6px 0 14px;min-height:61px}
+#detail{white-space:pre-line;font:14px/1.65 var(--mono);border-radius:10px;background:var(--surface);padding:12px;color:var(--pos);margin-bottom:20px}
+canvas.plot{background:var(--surface);height:auto;display:block}
+
+
+
+#viewRigorous .panel{overflow:auto;min-width:0}
+@media(max-width:960px){.grid2{grid-template-columns:minmax(0,1fr)}.config{gap:10px}.board label{margin-left:0}canvas.plot{max-width:430px}}
+@media(max-width:600px){header{padding:10px 14px}.tabs{order:3;width:100%}.tab{flex:1}#theme{margin-left:auto}main{padding:16px 10px}.panel{padding:12px}.board button.ctrl{padding:9px 7px;font-size:13px}#iPlay{min-width:73px}.board .controls{gap:6px;justify-content:center}.config input{width:95px}.config label{font-size:13px}.heading{gap:6px}.board{gap:10px}}
+
+
+:root{--vert:#1463d6;--horiz:#ae5200;--l1:#007968;--l2:#7042ca;--l3:#bd3858;--l4:#1463d6}
+:root.dark{--vert:#5fcaff;--horiz:#ffb857;--l1:#48e3bd;--l2:#bf9aff;--l3:#ff87a4;--l4:#86c1ff}
+svg.net{min-width:0}
+.config{gap:12px}
+.config button[aria-pressed=true]{color:var(--pos);border-color:var(--pos)}
+.config input{width:95px}
+select.sel{padding:8px;font-size:14px;border-radius:8px;border:1px solid var(--line)}
+.legend{display:flex;justify-content:center;gap:18px;font-weight:650;margin:0}
+.up{color:var(--vert)}.right{color:var(--horiz)}
+#iCellInfo .row{gap:5px;padding:7px 0;flex-wrap:wrap}
+#iCellInfo .num{margin-left:auto}
+#detail{margin:14px 0;font-size:13px;line-height:1.65}
+#series{gap:12px;margin-top:8px}
+#viewRigorous .grid2>div{min-width:0}
+.pill,canvas.plot{background:var(--surface)}
+canvas.plot{width:100%;border-radius:10px}
+#viewIntuition .note{font-size:14px;line-height:1.6}
+.hsq{width:auto;min-width:26px;padding:0 4px}
+@media(max-width:600px){.config{gap:7px}.config input{width:78px}.config button.ctrl{font-size:12px;padding:8px}.legend{gap:10px;font-size:11px}.board{padding:10px}.heading h2{font-size:24px}}
+@media(min-width:961px){
+  .board{padding:16px;gap:12px}
+  .netwrap svg.net{max-height:clamp(315px,49vh,485px)}
+  .config{margin-bottom:14px}
+  aside.panel{padding:18px}
+  aside p{min-height:0;margin-bottom:9px}
+  #detail{margin:10px 0}
+}
+@media(min-width:961px) and (max-height:800px){
+  main{padding-top:10px}.heading{margin-bottom:10px}.config{padding:8px 14px}
+  .board .controls{padding-top:10px}.board{gap:9px}.panel.controls{margin-bottom:10px}
+}
+
+:root{--fwd:#165ed4;--bwd:#007b63;--comb:#7440c8}
+:root.dark{--fwd:#62bdff;--bwd:#4de6b4;--comb:#c59aff}
+.forward{color:var(--fwd)}.backward{color:var(--bwd)}.merged{color:var(--comb)}
+#experiment{padding-top:15px;border-top:1px solid var(--line);margin-top:15px}
+.choices{display:flex;gap:8px}
+.choices button{flex:1}
+.choices button[aria-pressed=true]{border-color:var(--comb);color:var(--comb)}
+#hint{font-size:13px;min-height:0}
+.readout .row{flex-wrap:wrap;gap:4px;padding:6px 0}
+.readout .num{margin-left:auto}
+#detail{overflow-wrap:anywhere}
+.config{justify-content:space-between}
+.config label{margin:0}
+.netwrap svg.net{max-height:none}
+.net path{pointer-events:none}
+@media(max-width:600px){.config{display:grid;grid-template-columns:1fr 1fr}.config label{align-items:stretch;flex-direction:column;min-width:0}.config select{width:100%}.config label:last-child{grid-column:1/-1;flex-direction:row}.config input{flex:1}.legend{font-size:10px;gap:8px}}
+.labHome{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}.labHome:hover{color:var(--pos)}
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="index.html" class="labHome" aria-label="Deep Learning Lab home"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24L16 6L27 24Z" stroke="currentColor" stroke-width="2" fill="none"/><g fill="var(--pos)"><circle cx="5" cy="24" r="4"/><circle cx="16" cy="6" r="4"/><circle cx="27" cy="24" r="4"/></g></svg>Deep Learning Lab</a></h1>
+  <div class="tabs" role="tablist" aria-label="View mode">
+    <button class="tab" id="tabIntuition" role="tab" aria-selected="true" aria-controls="viewIntuition">Intuition</button>
+    <button class="tab" id="tabRigorous"  role="tab" aria-selected="false" aria-controls="viewRigorous">Rigorous</button>
+  </div>
+  <button class="ctrl" id="theme" aria-label="Switch color theme"></button>
+</header>
+
+<main>
+  <!-- ============ INTUITION ============ -->
+  <section class="view active" id="viewIntuition" role="tabpanel" aria-labelledby="tabIntuition">
+    <div class="heading">
+      <div><small>BiRNN &nbsp; / &nbsp; Bidirectional recurrent network</small><h2>Reading in both directions</h2></div>
+      <b id="iPhase" class="phasebadge"></b>
+    </div>
+    <div class="panel controls config">
+      <label>Example <select class="sel" id="example"><option value="seed">Two inputs</option><option value="bear">Teddy bear</option><option value="person">Teddy Roosevelt</option><option value="custom" disabled>Custom inputs</option></select></label>
+      <label>Playback <select class="sel" id="mode"><option value="parallel">Together</option><option value="serial">One at a time</option></select></label>
+      <label>Merge <select class="sel" id="merge"><option value="concat">Concatenate</option><option value="sum">Sum</option><option value="avg">Average</option></select></label>
+      <label>Cell <select class="sel" id="iCell"><option value="rnn">RNN</option><option value="lstm">LSTM</option><option value="gru">GRU</option></select></label>
+      <label>Steps <input type="range" id="iT" min="2" max="6" value="2"> <b id="iTval" class="num">2</b></label>
+    </div>
+    <div class="grid2">
+      <div class="panel board">
+        <div class="legend"><span class="forward">Forward →</span><span class="merged">Combined state</span><span class="backward">← Backward</span></div>
+        <div class="netwrap" id="netwrap">
+          <svg class="net" id="netsvg" aria-label="Two independent recurrent chains feed a shared output at each position"></svg>
+        </div>
+        <div class="controls">
+          <button class="ctrl primary" id="iPlay">▶ Play</button>
+          <button class="ctrl" id="iBack">← Back</button>
+          <button class="ctrl" id="iStep">Step →</button>
+          <button class="ctrl" id="iReset">↺ Reset</button>
+          <label>Speed <input type="range" id="iSpeed" min="200" max="1200" value="400" step="50"></label>
+        </div>
+        <input id="seek" type="range" min="0" value="0" aria-label="Animation step">
+      </div>
+      <aside class="panel">
+        <small id="counter"></small><h2 id="action"></h2>
+        <p id="explain"></p>
+        <div class="readout" id="iInfo"></div>
+        <div id="detail"></div>
+        <div id="experiment">
+          <h2 class="sec">Change the last word</h2>
+          <div class="choices"><button class="ctrl" id="bear">bear</button><button class="ctrl" id="person">Roosevelt</button></div>
+          <p id="hint"></p>
+          <div id="diff" class="readout"></div>
+        </div>
+      </aside>
+    </div>
+    <div class="note"><b>Why look ahead?</b> The next word helps distinguish a toy from a person. A bidirectional model needs the later inputs to give each position its full context. The word examples use illustrative numeric inputs.</div>
+  </section>
+
+  <!-- ============ RIGOROUS ============ -->
+  <section class="view" id="viewRigorous" role="tabpanel" aria-labelledby="tabRigorous">
+    <div class="controls">
+      <label>cell
+        <select class="sel" id="rCell"><option value="rnn">vanilla RNN</option><option value="lstm">LSTM</option><option value="gru">GRU</option></select>
+      </label>
+      <label>combine
+        <select class="sel" id="rCombine"><option value="concat">concat [→;←]</option><option value="sum">sum →+←</option><option value="avg">average</option></select>
+      </label>
+      <label>hidden H <input type="range" id="rH" min="1" max="2" value="1" step="1"> <b id="rHval" class="num">1</b></label>
+      <label>seq T <input type="range" id="rT" min="2" max="6" value="2" step="1"> <b id="rTval" class="num">2</b></label>
+      <button class="ctrl" id="rReset">⟲ Reset to seed</button>
+      <span class="pill" id="paramCount">params: —</span>
+    </div>
+    <div class="grid2">
+      <div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Per-position states</h2>
+          <div id="posReadout"></div>
+        </div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2 class="sec">Input sequence (edit a later token → watch earlier combined change)</h2>
+          <div id="seqEditor"></div>
+          <div class="readout" id="futureDemo" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <div>
+        <div class="panel">
+          <h2 class="sec">Weights — forward &amp; backward are independent</h2>
+          <div id="weightEditor"></div>
+        </div>
+      </div>
+    </div>
+    <div class="note" id="conv"></div>
+  </section>
+</main>
+
+<script>
+/* ================================================================
+   BIDIRECTIONAL-RNN ENGINE (cell ∈ {rnn,lstm,gru}; hidden H, input d)
+   exposed on window.__birnn.
+   →h_t = cell(fwd, x_t, →h_{t-1}),  t=1..T,  →h_0=0
+   ←h_t = cell(bwd, x_t, ←h_{t+1}),  t=T..1,  ←h_{T+1}=0
+   combine: concat [→h;←h] (dim 2H) | sum (→h+←h) | avg
+   ================================================================ */
+const clone = o => JSON.parse(JSON.stringify(o));
+const zeros = n => Array(n).fill(0);
+const fillM = (r,c,fn) => Array.from({length:r},(_,i)=>Array.from({length:c},(_,j)=>fn(i,j)));
+const sig = x => 1/(1+Math.exp(-x));
+const matVec = (M,v) => M.map(row => row.reduce((s,m,j)=>s+m*v[j],0));
+const vadd = (a,b) => a.map((x,i)=>x+b[i]);
+
+const CELL_MATS = {
+  rnn:  [['Wxh','mat'],['Whh','mat'],['bh','vec']],
+  lstm: [['Wf','mat'],['Wi','mat'],['WC','mat'],['Wo','mat'],['bf','vec'],['bi','vec'],['bC','vec'],['bo','vec']],
+  gru:  [['Wz','mat'],['Wr','mat'],['Wh','mat'],['bz','vec'],['br','vec'],['bh','vec']],
+};
+const CELL_PARAMS = { rnn:1, lstm:4, gru:3 };
+
+function defaultDir(cell,H,inDim){
+  if(cell==='rnn') return { Wxh:fillM(H,inDim,()=>0.5), Whh:fillM(H,H,(i,j)=>i===j?0.3:0), bh:zeros(H) };
+  if(cell==='lstm'){ const z=()=>fillM(H,H+inDim,()=>0);
+    return { Wf:z(),Wi:z(),WC:fillM(H,H+inDim,(i,j)=>j===H+(i%inDim)?1:0),Wo:z(),bf:zeros(H),bi:zeros(H),bC:zeros(H),bo:zeros(H) }; }
+  const z=()=>fillM(H,H+inDim,()=>0);
+  return { Wz:z(),Wr:z(),Wh:fillM(H,H+inDim,(i,j)=>(j===i||j===H+(i%inDim))?1:0),bz:zeros(H),br:zeros(H),bh:zeros(H) };
+}
+function cellForward(cell,p,inp,prevH,prevC){
+  if(cell==='rnn'){ const z=vadd(vadd(matVec(p.Wxh,inp),matVec(p.Whh,prevH)),p.bh); return { h:z.map(Math.tanh) }; }
+  if(cell==='lstm'){
+    const cat=prevH.concat(inp);
+    const f=vadd(matVec(p.Wf,cat),p.bf).map(sig), i=vadd(matVec(p.Wi,cat),p.bi).map(sig);
+    const Ctil=vadd(matVec(p.WC,cat),p.bC).map(Math.tanh), o=vadd(matVec(p.Wo,cat),p.bo).map(sig);
+    const C=f.map((ff,k)=>ff*prevC[k]+i[k]*Ctil[k]); return { h:o.map((oo,k)=>oo*Math.tanh(C[k])), C };
+  }
+  const cat1=prevH.concat(inp);
+  const z=vadd(matVec(p.Wz,cat1),p.bz).map(sig), r=vadd(matVec(p.Wr,cat1),p.br).map(sig);
+  const hr=r.map((rr,k)=>rr*prevH[k]), cat2=hr.concat(inp);
+  const ht=vadd(matVec(p.Wh,cat2),p.bh).map(Math.tanh);
+  return { h:z.map((zz,k)=>(1-zz)*ht[k]+zz*prevH[k]) };
+}
+function combineVec(f,b,mode){
+  if(mode==='concat') return f.concat(b);
+  if(mode==='sum') return f.map((v,i)=>v+b[i]);
+  return f.map((v,i)=>(v+b[i])/2);  // avg
+}
+function forward(m){
+  const T=m.X.length,H=m.H,cell=m.cell;
+  const fh=[zeros(H)], fC=[zeros(H)];
+  for(let t=1;t<=T;t++){ const o=cellForward(cell,m.fwd,m.X[t-1],fh[t-1],fC[t-1]); fh[t]=o.h; fC[t]=o.C||zeros(H); }
+  const bh=new Array(T+2), bC=new Array(T+2); bh[T+1]=zeros(H); bC[T+1]=zeros(H);
+  for(let t=T;t>=1;t--){ const o=cellForward(cell,m.bwd,m.X[t-1],bh[t+1],bC[t+1]); bh[t]=o.h; bC[t]=o.C||zeros(H); }
+  const comb=[null]; for(let t=1;t<=T;t++) comb[t]=combineVec(fh[t],bh[t],m.combine);
+  return { fh,bh,comb,T,H,cell,combine:m.combine };
+}
+function paramCount(m){ const per=CELL_PARAMS[m.cell]*(m.H*(m.H+m.d)+m.H); return 2*per; }
+function makeModel(cell,H,d,T,combine){
+  return { cell,H,d, fwd:defaultDir(cell,H,d), bwd:defaultDir(cell,H,d),
+           X:Array.from({length:T},(_,i)=>Array.from({length:d},()=> i===0?1:0)), combine:combine||'concat' };
+}
+window.__birnn = { forward, cellForward, combineVec, defaultDir, makeModel, paramCount, CELL_MATS, clone };
+
+/* ================ SEED (single-unit vanilla, coupling seed) ================
+   Wf_xh=Wb_xh=0.5, Wf_hh=Wb_hh=0.3, b=0, x=[1,0]. Matches the coupling oracle:
+   pos1=[0.462117,0.462117], pos2=[0.137754,0]. (The basic Whh=0 oracle is a sub-case.)
+   ============================================================================ */
+function seedModel(){ return makeModel('rnn',1,1,2,'concat'); }
+
+/* ================ SIM / TRANSPORT ================
+   Serial playback: pos 0 = initial; 1..T forward sweep; T+1..2T backward sweep; 2T+1 combine.
+   ================================================================ */
+const Sim = {
+  base: seedModel(), pos:0, cache:null,
+  T(){ return this.base.X.length; },
+  maxPos(){ return 2*this.T()+1; },
+  recompute(){ this.cache=forward(this.base); },
+  reset(full){ if(full) this.base=seedModel(); this.pos=0; this.recompute(); },
+  step(){ if(this.pos<this.maxPos()) this.pos++; },
+  back(){ if(this.pos>0) this.pos--; },
+  fwdRev(t){ return this.pos>=t; },
+  bwdRev(t){ const T=this.T(); return this.pos>=2*T-t+1; },
+  combRev(){ return this.pos>=2*this.T()+1; },
+  curFwd(){ return (this.pos>=1&&this.pos<=this.T())? this.pos : null; },
+  curBwd(){ const T=this.T(); return (this.pos>T&&this.pos<=2*T)? (2*T-this.pos+1) : null; },
+  phaseLabel(){ const T=this.T(),p=this.pos;
+    if(p===0) return 'initial';
+    if(p<=T) return `forward → t=${p}`;
+    if(p<=2*T) return `backward ← t=${2*T-p+1}`;
+    return 'combine '+this.base.combine; },
+};
+Sim.recompute(); window.__sim=Sim;
+
+/* ================ RENDER ================ */
+const $ = id => document.getElementById(id);
+const fmt = (n,d=6) => (n===null||n===undefined||Number.isNaN(n))?'—'
+  : (!isFinite(n)?(n>0?'∞':'−∞'):(Math.abs(n)>=1e4?n.toExponential(2):n.toFixed(d)));
+function valColor(v,max,dir){ const t=Math.max(-1,Math.min(1,v/(max||1)));
+  // dir: 'fwd' blue, 'bwd' green; default diverging blue/orange
+  if(dir==='bwd'){ const a=Math.abs(t); const r=Math.round(255+(22-255)*a),g=Math.round(255+(163-255)*a),b=Math.round(255+(74-255)*a); return `rgb(${r},${g},${b})`; }
+  if(t>=0){ const r=Math.round(255+(43-255)*t),g=Math.round(255+(123-255)*t),b=Math.round(255+(214-255)*t); return `rgb(${r},${g},${b})`; }
+  const a=-t; const r=Math.round(255+(224-255)*a),g=Math.round(255+(138-255)*a),b=Math.round(255+(43-255)*a); return `rgb(${r},${g},${b})`; }
+function renderMath(){ if(window.renderMathInElement && !window.__katexFailed){
+  try{ renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});}catch(e){} } }
+function selectTab(w){ const intu=w==='intuition';
+  $('tabIntuition').setAttribute('aria-selected',intu); $('tabRigorous').setAttribute('aria-selected',!intu);
+  $('viewIntuition').classList.toggle('active',intu); $('viewRigorous').classList.toggle('active',!intu);
+  if(intu) drawIntuition(); else {setPlaying(false);remaining=0;renderRigorous()} }
+$('tabIntuition').onclick=()=>selectTab('intuition');
+$('tabRigorous').onclick=()=>selectTab('rigorous');
+
+/* ---------------- INTUITION SVG ---------------- */
+const SVGNS='http://www.w3.org/2000/svg';
+function mk(t,a){ const e=document.createElementNS(SVGNS,t); for(const k in a) e.setAttribute(k,a[k]); return e; }
+
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const duration=()=>2*(1400-Number($('iSpeed').value));
+const color=k=>'var(--'+k+')';
+
+
+
+const together=()=>$('mode').value==='parallel';
+const last=()=>together()?Sim.T()+1:Sim.maxPos();
+const frame=()=>Sim.combRev()?last():Sim.pos;
+const vector=(a,n=4)=>a.map(v=>fmt(v,n)).join(', ');
+let example='seed',focus=1;
+const endings={bear:'bear',person:'Roosevelt'};
+function sample(key){
+  return [[.3],[-.4],[.6],[key==='bear'?1:-1]];
+}
+function useExample(key,finish){
+  example=key;
+  Sim.base.X=key==='seed'?[[1],[0]]:sample(key);
+  Sim.recompute();focus=key==='seed'?1:3;
+  jump(finish?last():0);
+}
+$('example').onchange=()=>useExample($('example').value,false);
+for(const id of Object.keys(endings))$(id).onclick=()=>useExample(id,true);
+$('mode').onchange=()=>jump(0);
+$('merge').onchange=()=>{
+  Sim.base.combine=$('merge').value;Sim.recompute();jump(last());
+};
+function changeCell(cell,H){
+  const {X,combine}=Sim.base;
+  Sim.base=makeModel(cell,H,1,X.length,combine);Sim.base.X=X;Sim.reset(false);
+}
+$('iCell').onchange=()=>{changeCell($('iCell').value,Sim.base.H);jump(0)};
+$('iT').oninput=()=>{example='custom';setSeqLen(+$('iT').value);jump(0)};
+function drawIntuition(){
+  const svg=$('netsvg'),{fh,bh,T,H,comb,combine,cell}=Sim.cache;
+  const p=frame(),parallel=together(),done=Sim.combRev();
+  const f=done?T:Math.min(T,p),b=done?T:parallel?p:Math.max(0,p-T);
+  const ft=!done&&p>0&&p<=T?p:0,bt=!done&&b?T+1-b:0;
+  $('example').value=example;$('merge').value=combine;$('iCell').value=cell;
+  $('iT').value=$('iTval').textContent=T;
+  $('seek').max=last();$('seek').value=p;
+  $('iPhase').textContent=cell.toUpperCase()+' · '+T+' positions · '+comb[1].length+(comb[1].length===1?' output value':' output values');
+  const W=Math.max(580,T*148+60),gap=(W-62)/T,width=Math.min(114,gap-36);
+  const cx=t=>31+gap*(t-.5);
+  svg.replaceChildren();svg.setAttribute('viewBox','0 0 '+W+' 350');
+  svg.style.minWidth=T>4?W*.64+'px':'0px';
+  const add=(tag,attrs)=>svg.appendChild(mk(tag,attrs));
+  function label(x,y,value,fill='var(--ink)',size=14){
+    const node=add('text',{x,y,fill,'text-anchor':'middle','font-size':size,'font-weight':600});
+    node.textContent=value;return node;
+  }
+  const defs=add('defs',{});
+  for(const c of ['fwd','bwd']){
+    const tip=mk('marker',{id:c,markerUnits:'userSpaceOnUse',markerWidth:10,markerHeight:10,refX:9,refY:5,orient:'auto'});
+    tip.append(mk('path',{d:'M0 0 L10 5 L0 10 Z',fill:color(c)}));defs.append(tip);
+  }
+  const move=[];
+  function flow(x1,y1,x2,y2,key,active,shown){
+    const ink=color(key);
+    add('line',{x1,y1,x2,y2,stroke:ink,'stroke-width':active?3:2,opacity:active?1:shown?.68:.27,'marker-end':'url(#'+key+')'});
+    if(!active||reduced.matches)return;
+    move.push(()=>{
+      const dot=add('circle',{r:5.6,fill:ink,stroke:'white',opacity:0,class:'pulse '+key});
+      dot.style.filter='drop-shadow(0 0 5px '+ink+')';
+      const frames=[0,.12,.88,1].map(k=>({
+        transform:'translate('+(x1+(x2-x1)*k)+'px,'+(y1+(y2-y1)*k)+'px)',
+        opacity:k===0||k===1?0:1
+      }));
+      dot.animate(frames,{duration:duration()*.75,delay:0,easing:'ease-in-out'});
+    });
+  }
+
+  function card(x,y,w,h,key,active,shown){
+    const box=add('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:11,fill:active?'color-mix(in srgb,'+color(key)+' 18%,var(--panel))':color(shown?'surface':'panel'),stroke:color(key),'stroke-width':active?2.5:1.5,'stroke-opacity':shown?1:.38});
+    if(active)box.style.filter='drop-shadow(0 0 5px color-mix(in srgb,'+color(key)+' 42%,transparent))';
+    return box;
+  }
+  const words=endings[example]?['They','said','Teddy',endings[example]]:null;
+  for(let t=1;t<=T;t++){
+    const x=cx(t),left=x-width/2,right=x+width/2;
+    label(x,17,words?words[t-1]:'t = '+t,color(words&&t===3?'comb':'ink'),16);
+    label(x,38,'x = '+Number(Sim.base.X[t-1][0].toPrecision(3)),color('muted'),13);
+    flow(t===1?9:cx(t-1)+width/2,89,left-1,89,'fwd',ft===t,t<=f);
+    flow(t===T?W-9:cx(t+1)-width/2,302,right+1,302,'bwd',bt===t,t>T-b);
+    flow(x,116,x,157,'fwd',done,done);
+    flow(x,275,x,234,'bwd',done,done);
+    for(const [key,y,state,active,shown] of [['fwd',89,fh[t],ft===t,t<=f],['bwd',302,bh[t],bt===t,t>T-b]]){
+      const box=card(x,y,width,52,key,active,shown);
+      box.dataset.t=t;box.dataset.direction=key;
+      const name=key==='fwd'?'Forward':'Backward';
+      box.setAttribute('role','button');box.setAttribute('tabindex','0');
+      box.setAttribute('aria-label',name+' at position '+t);
+      box.onclick=()=>{focus=t;jump(key==='fwd'?t:(parallel?T:2*T)-t+1)};
+      box.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();box.onclick();svg.querySelector('[data-t="'+t+'"][data-direction="'+key+'"]').focus()}};
+      label(x,y-6,key==='fwd'?'→ h'+t:'← h'+t,color(key),14);
+      label(x,y+14,shown?vector(state,H===1?4:2):'—',color(shown?'ink':'muted'),H===1?15:13);
+    }
+    const merged=card(x,195.5,width+10,74,'comb',done&&focus===t,done);
+    merged.setAttribute('role','button');merged.setAttribute('tabindex','0');
+    merged.style.cursor='pointer';merged.setAttribute('aria-label','Inspect merged position '+t);
+    merged.onclick=()=>{focus=t;jump(last())};
+    merged.dataset.merge=t;
+    merged.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();merged.onclick();svg.querySelector('[data-merge="'+t+'"]').focus()}};
+    label(x,179,combine==='concat'?'Concat':combine==='avg'?'Average':'Sum',color('comb'),13);
+    const reveal=(y,value,key)=>{
+      const el=label(x,y,value,color(key),H===1?15:13);
+      if(!reduced.matches)el.animate([{opacity:0,transform:'translateY('+(key==='fwd'?-18:key==='bwd'?18:0)+'px)'},{opacity:1,transform:'translateY(0)'}],{delay:duration()*.65,duration:duration()*.27,fill:'backwards'});
+    };
+    if(!done)label(x,210,'—',color('muted'));
+    else if(combine==='concat'){
+      reveal(201,vector(fh[t],H===1?4:2),'fwd');
+      reveal(221,vector(bh[t],H===1?4:2),'bwd');
+    }else reveal(211,vector(comb[t],H===1?4:2),'comb');
+  }
+  move.forEach(run=>run());
+  const wrap=$('netwrap');
+  if(wrap.scrollWidth>wrap.clientWidth)wrap.scrollLeft=p?cx(done?focus:ft||bt)*svg.clientWidth/W-wrap.clientWidth/2:0;
+  $('counter').textContent=p?'Step '+p+' of '+last():'Ready · '+last()+' steps';
+  $('action').textContent=done?'Merge at position '+focus:!p?'One input, two paths':parallel?'Read both ways':ft?'Read left to right':'Read right to left';
+  $('explain').textContent=done?({concat:'Stack the forward and backward states at the same position. Both vectors keep their original values.',sum:'Add matching components of the two states. The output has the same size as one state.',avg:'Average matching components of the two states. Each direction gets equal weight.'})[combine]:!p?'Press Play to trace the same sequence in two directions. Each direction has its own weights and starts with zero memory.':parallel?'Blue reads from the left and green from the right. Each state combines its current input with memory from its own direction.':ft?'The forward state uses the current input and the state to its left.':'The backward state uses the current input and the state to its right.';
+  const info=$('iInfo');info.replaceChildren();
+  function row(parent,title,txt,key){
+    const div=document.createElement('div');div.className='row';
+    const titleEl=document.createElement('span');titleEl.textContent=title;titleEl.style.color=color(key);
+    const value=document.createElement('span');value.className='num';value.textContent=txt;
+    div.append(titleEl,value);parent.append(div);
+  }
+  const a=done?focus:f,d=done?focus:T+1-b;
+  row(info,'Forward'+(f?' · t'+a:''),f?vector(fh[a]):'—','fwd');
+  row(info,'Backward'+(b?' · t'+d:''),b?vector(bh[d]):'—','bwd');
+  $('detail').textContent=done?'Output = ['+vector(comb[focus])+']':'Select a purple box to inspect its merged output.';
+  $('diff').replaceChildren();
+  for(const id of Object.keys(endings)){
+    $(id).setAttribute('aria-pressed',example===id);
+    const data=forward({...Sim.base,X:sample(id)});
+    row($('diff'),endings[id],vector(data.bh[3]),'bwd');
+  }
+  $('hint').textContent='Compare the backward state at “Teddy” for each ending. The forward state stays the same.';
+}
+function theme(dark){
+  document.documentElement.classList.toggle('dark',dark);
+  $('theme').textContent=dark?'☀ Light':'☾ Dark';
+  const preference=dark?'dark':'light';
+  try{localStorage.setItem('lab-theme',preference);localStorage.setItem('birnn-theme',preference)}catch{}
+  if(location.protocol==='file:')document.querySelector('.labHome').href='index.html?theme='+preference;
+
+}
+let initial=new URLSearchParams(location.search).get('theme');
+if(initial!=='dark'&&initial!=='light'){
+  try{initial=localStorage.getItem('lab-theme')||localStorage.getItem('birnn-theme')}catch{}
+  initial=initial||'dark';
+}
+theme(initial==='dark');
+$('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
+let playTimer=null,remaining=0,deadline=0;
+function setPlaying(on){
+  const animations=$('netsvg').getAnimations({subtree:true});
+  if(playTimer){remaining=Math.max(0,deadline-performance.now());clearTimeout(playTimer);playTimer=null}
+  $('iPlay').textContent=on?'⏸ Pause':'▶ Play';
+  if(!on){animations.forEach(a=>a.pause());return}
+  function schedule(ms){deadline=performance.now()+ms;playTimer=setTimeout(tick,ms)}
+  function tick(){
+    if(Sim.pos===Sim.maxPos()){playTimer=null;remaining=0;setPlaying(false);return}
+    advance(frame()+1);drawIntuition();lastDuration=duration();schedule(lastDuration);
+  }
+  if(remaining){animations.forEach(a=>a.play());schedule(remaining);remaining=0}
+  else{if(Sim.pos===Sim.maxPos())Sim.pos=0;tick()}
+}
+function jump(t){setPlaying(false);remaining=0;advance(t);drawIntuition()}
+$('seek').oninput=()=>jump(+$('seek').value);
+$('iPlay').onclick=()=>setPlaying(!playTimer);
+$('iStep').onclick=()=>jump(frame()+1);
+$('iBack').onclick=()=>jump(frame()-1);
+$('iReset').onclick=()=>jump(0);
+$('iSpeed').oninput=()=>{
+  if(!playTimer)return;
+  const fraction=(deadline-performance.now())/lastDuration;
+  setPlaying(false);
+  remaining=Math.max(1,duration()*fraction);
+  for(const a of $('netsvg').getAnimations({subtree:true}))a.playbackRate*=lastDuration/duration();
+  lastDuration=duration();setPlaying(true);
+};
+let lastDuration=duration();
+
+
+// Parallel playback advances both chains together and shares the final merge frame.
+function advance(index){
+  Sim.pos=index>=last()?Sim.maxPos():Math.max(0,index);
+  focus=Math.min(focus,Sim.T());
+}
+function setSeqLen(T){
+  example='custom';focus=1;
+  const b=Sim.base, d=b.d;
+  while(b.X.length<T) b.X.push(zeros(d));
+  while(b.X.length>T) b.X.pop();
+  Sim.pos=0; Sim.recompute();
+}
+
+/* ---------------- RIGOROUS ---------------- */
+function renderRigorous(){
+  $('rCell').value=Sim.base.cell; $('rCombine').value=Sim.base.combine;
+  $('rHval').textContent=Sim.base.H; $('rH').value=Sim.base.H; $('rTval').textContent=Sim.T(); $('rT').value=Sim.T();
+  $('paramCount').textContent=`params (fwd+bwd): ${paramCount(Sim.base)}`;
+  renderPosReadout(); renderSeqEditor(); renderWeightEditor(); renderFutureDemo(); renderConventions(); renderMath();
+}
+function renderPosReadout(){
+  const box=$('posReadout'); box.innerHTML=''; const fwd=Sim.cache, T=Sim.T();
+  const tbl=document.createElement('table'); tbl.className='pos';
+  let head='<tr><td style="color:var(--muted);font-size:11px">pos</td>'+
+    '<td style="color:var(--fwd);font-size:11px">→h</td><td style="color:var(--bwd);font-size:11px">←h</td>'+
+    `<td style="color:var(--comb);font-size:11px">combined (${fwd.combine})</td></tr>`;
+  let body='';
+  for(let t=1;t<=T;t++){
+    body+=`<tr><td class="num">${t}</td>`+
+      `<td class="num">${fwd.fh[t].map(v=>fmt(v,4)).join(', ')}</td>`+
+      `<td class="num">${fwd.bh[t].map(v=>fmt(v,4)).join(', ')}</td>`+
+      `<td class="num">[${fwd.comb[t].map(v=>fmt(v,4)).join(', ')}]</td></tr>`;
+  }
+  tbl.innerHTML=head+body; box.appendChild(tbl);
+  const dimNote=document.createElement('div'); dimNote.style.cssText='font-size:11.5px;color:var(--muted);margin-top:6px';
+  dimNote.innerHTML=`combined dim = ${fwd.comb[1].length} (${fwd.combine==='concat'?'2·H':'H'}), H=${Sim.base.H}`;
+  box.appendChild(dimNote);
+}
+function renderSeqEditor(){
+  const box=$('seqEditor'); box.innerHTML='';
+  const t=document.createElement('table'); t.className='seq'; const d=Sim.base.d;
+  let head='<tr><td class="lab">t</td>'; for(let i=0;i<Sim.T();i++) head+=`<td style="text-align:center;color:var(--muted);font-size:11px">${i+1}</td>`; head+='</tr>';
+  let rows='';
+  for(let k=0;k<d;k++){ let r=`<tr><td class="lab">x[${k}]</td>`;
+    for(let i=0;i<Sim.T();i++) r+=`<td><input class="numf" style="width:50px" data-i="${i}" data-k="${k}" value="${Sim.base.X[i][k]}"></td>`;
+    rows+=r+'</tr>'; }
+  t.innerHTML=head+rows; box.appendChild(t);
+  box.querySelectorAll('input[data-i]').forEach(inp=> inp.onchange=()=>{ const v=parseFloat(inp.value); if(Number.isNaN(v))return;
+    example='custom';Sim.base.X[+inp.dataset.i][+inp.dataset.k]=v; editChanged(); });
+}
+let lastPos1=null;
+function renderFutureDemo(){
+  const fwd=Sim.cache; const cur=fwd.comb[1].map(v=>fmt(v,4)).join(', ');
+  const box=$('futureDemo');
+  box.innerHTML=`<div class="row"><span>position 1 combined</span><span class="num">[${cur}]</span></div>`+
+    `<div style="font-size:11.5px;color:var(--muted);margin-top:4px">Edit a <b>later</b> token above — with nonzero backward recurrent weight, this value updates (future context flows back).</div>`;
+}
+function renderWeightEditor(){
+  const box=$('weightEditor'); box.innerHTML='';
+  const cell=Sim.base.cell;
+  [['→ forward','fwd','var(--fwd)'],['← backward','bwd','var(--bwd)']].forEach(([title,key,col])=>{
+    const card=document.createElement('div'); card.className='dirCard'; card.style.borderColor=col;
+    card.innerHTML=`<h4 style="color:${col}">${title} weights</h4>`;
+    const p=Sim.base[key];
+    CELL_MATS[cell].forEach(([name,kind])=>{
+      const lab=document.createElement('div'); lab.className='matlabel'; lab.textContent=name; card.appendChild(lab);
+      const g=document.createElement('div'); g.className='matgrid';
+      if(kind==='mat'){ const M=p[name]; g.style.gridTemplateColumns=`repeat(${M[0].length}, 62px)`;
+        M.forEach((row,i)=> row.forEach((v,j)=>{ const inp=document.createElement('input'); inp.className='numf'; inp.value=v;
+          inp.onchange=()=>{ const nv=parseFloat(inp.value); if(!Number.isNaN(nv)){ M[i][j]=nv; editChanged(); } }; g.appendChild(inp); })); }
+      else { const v=p[name]; g.style.gridTemplateColumns=`repeat(${v.length}, 62px)`;
+        v.forEach((val,i)=>{ const inp=document.createElement('input'); inp.className='numf'; inp.value=val;
+          inp.onchange=()=>{ const nv=parseFloat(inp.value); if(!Number.isNaN(nv)){ v[i]=nv; editChanged(); } }; g.appendChild(inp); }); }
+      card.appendChild(g);
+    });
+    box.appendChild(card);
+  });
+}
+function renderConventions(){
+  $('conv').innerHTML=`<b>Conventions used:</b> $\\overrightarrow{h}_t=\\mathrm{cell}(\\overrightarrow{h}_{t-1},x_t)$ for $t=1..T$,
+   $\\overleftarrow{h}_t=\\mathrm{cell}(\\overleftarrow{h}_{t+1},x_t)$ for $t=T..1$; $\\overrightarrow{h}_0=\\overleftarrow{h}_{T+1}=0$.
+   Combine = <b>${Sim.base.combine}</b>: ${Sim.base.combine==='concat'?'$[\\overrightarrow{h}_t;\\overleftarrow{h}_t]$ (dim $2H$)':Sim.base.combine==='sum'?'$\\overrightarrow{h}_t+\\overleftarrow{h}_t$ (dim $H$)':'$(\\overrightarrow{h}_t+\\overleftarrow{h}_t)/2$ (dim $H$)'}.
+   Forward and backward cells have <b>independent</b> weights; cell = <b>${Sim.base.cell.toUpperCase()}</b>.
+   <b>Seed</b> (vanilla, H=1): $W^{\\rightarrow}_{xh}=W^{\\leftarrow}_{xh}=0.5,\\,W_{hh}=0.3,\\,b=0,\\,x=[1,0]$ ⇒
+   pos1 $=[0.462117,0.462117]$, pos2 $=[0.137754,0]$.
+   ${(window.__katexFailed||window.__katexCSSFailed)?'<br><i>(KaTeX unavailable — showing plain math.)</i>':''}`;
+}
+function editChanged(){ Sim.pos=0; Sim.recompute(); renderRigorous(); }
+$('rCell').onchange=()=>{changeCell($('rCell').value,Sim.base.H);renderRigorous()};
+$('rCombine').onchange=()=>{ Sim.base.combine=$('rCombine').value; editChanged(); };
+$('rH').oninput=()=>{changeCell(Sim.base.cell,+$('rH').value);renderRigorous()};
+$('rT').oninput=()=>{ setSeqLen(+$('rT').value); renderRigorous(); };
+$('rReset').onclick=()=>{example='seed';focus=1; Sim.reset(true); renderRigorous(); };
+
+/* ---------------- init ---------------- */
+window.addEventListener('load',renderMath);
+selectTab('intuition');
+</script>
+</body>
+</html>
