@@ -4,6 +4,8 @@
 
 Explore eight neural network architectures in your browser. Step through a calculation, change an input and watch how the result changes. No account, installation or GPU is required.
 
+[![Animated tour of all eight model previews in light and dark themes](docs/previews/homepage.gif)](https://sugamsingh-rn.github.io/deep-learning-lab/)
+
 ## Start with one experiment
 
 Open the [bidirectional RNN](https://sugamsingh-rn.github.io/deep-learning-lab/birnn-visualizer.html) and choose **Teddy bear**. Press **Play** to follow the two passes. Then choose **Roosevelt** under **Change the last word**.
@@ -12,16 +14,14 @@ At “Teddy,” the forward state stays the same because it has seen the same wo
 
 ## Explore the lessons
 
-| Lesson | Try this |
+Select a screenshot or lesson title to open its live demo.
+
+| | |
 | --- | --- |
-| [ANN](https://sugamsingh-rn.github.io/deep-learning-lab/ann-visualizer.html) | Follow a prediction forward, then watch gradients travel back and weights change. |
-| [CNN](https://sugamsingh-rn.github.io/deep-learning-lab/CNN/Convolution_playground.html) | Compare Outline and Blur on the same digit. Select a feature map cell to see its nine products and the result after ReLU. |
-| [RNN](https://sugamsingh-rn.github.io/deep-learning-lab/rnn-bptt-visualizer.html) | Compare the vanishing and exploding gradient examples on the same log scale. |
-| [LSTM](https://sugamsingh-rn.github.io/deep-learning-lab/lstm-visualizer.html) | Switch from Changing gates to Memory retention and follow the cell state across six steps. |
-| [GRU](https://sugamsingh-rn.github.io/deep-learning-lab/gru-visualizer.html) | Choose Compare with LSTM. Edit one input to see how both models respond. |
-| [Deep RNN](https://sugamsingh-rn.github.io/deep-learning-lab/deep-rnn-visualizer.html) | Choose Single pulse and trace the signal up through layers and forward through time. |
-| [Bidirectional RNN](https://sugamsingh-rn.github.io/deep-learning-lab/birnn-visualizer.html) | Compare concatenation, sum and average at the same position. |
-| [Transformer](https://sugamsingh-rn.github.io/deep-learning-lab/transformer-visualizer.html) | Select a query in Masked attention. Check which keys are blocked, then follow the decoder as it generates tokens. |
+| **[ANN · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/ann-visualizer.html)**<br><br>[![Signals moving from input to hidden neurons](docs/previews/ann.png)](https://sugamsingh-rn.github.io/deep-learning-lab/ann-visualizer.html)<br><br>Follow a prediction forward, then watch gradients travel back and weights change. | **[CNN · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/CNN/Convolution_playground.html)**<br><br>[![An outline filter scanning a digit and building a feature map](docs/previews/cnn.png)](https://sugamsingh-rn.github.io/deep-learning-lab/CNN/Convolution_playground.html)<br><br>Compare Outline and Blur on the same digit. Select a feature map cell to see its nine products and the result after ReLU. |
+| **[RNN · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/rnn-bptt-visualizer.html)**<br><br>[![Gradients flowing backward through three time steps](docs/previews/rnn.png)](https://sugamsingh-rn.github.io/deep-learning-lab/rnn-bptt-visualizer.html)<br><br>Compare the vanishing and exploding gradient examples on the same log scale. | **[LSTM · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/lstm-visualizer.html)**<br><br>[![Forget, input and output gates controlling cell memory](docs/previews/lstm.png)](https://sugamsingh-rn.github.io/deep-learning-lab/lstm-visualizer.html)<br><br>Switch from Changing gates to Memory retention and follow the cell state across six steps. |
+| **[GRU · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/gru-visualizer.html)**<br><br>[![GRU and LSTM processing the same sequence side by side](docs/previews/gru.png)](https://sugamsingh-rn.github.io/deep-learning-lab/gru-visualizer.html)<br><br>Choose Compare with LSTM. Edit one input to see how both models respond. | **[Deep RNN · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/deep-rnn-visualizer.html)**<br><br>[![A three-layer stack with vertical inputs and horizontal memory](docs/previews/deep-rnn.png)](https://sugamsingh-rn.github.io/deep-learning-lab/deep-rnn-visualizer.html)<br><br>Choose Single pulse and trace the signal up through layers and forward through time. |
+| **[Bidirectional RNN · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/birnn-visualizer.html)**<br><br>[![Forward and backward states merged at the word Teddy](docs/previews/birnn.png)](https://sugamsingh-rn.github.io/deep-learning-lab/birnn-visualizer.html)<br><br>Compare concatenation, sum and average at the same position. | **[Transformer · Live demo](https://sugamsingh-rn.github.io/deep-learning-lab/transformer-visualizer.html)**<br><br>[![Two attention heads with token connections and weight heatmaps](docs/previews/transformer.png)](https://sugamsingh-rn.github.io/deep-learning-lab/transformer-visualizer.html)<br><br>Select a query in Masked attention. Check which keys are blocked, then follow the decoder as it generates tokens. |
 
 ## Controls
 
